@@ -33,3 +33,5 @@ export const rect = (y0, y1, z0, z1, r) => { const s = new THREE.Shape(), a = Ma
 
 // lays a picture of the whole plan flat over any shape
 export const planar = g => { const p = g.attributes.position, uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { uv[i * 2] = (p.getX(i) * 100 + CX) / PW; uv[i * 2 + 1] = 1 - (CY - p.getY(i) * 100) / PH } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return g }
+// a copper track: straight, one 45-degree bend each way, straight
+export const route = ([x0, y0], [x1, y1]) => { const dx = x1 - x0, dy = y1 - y0, d = Math.min(Math.abs(dx), Math.abs(dy)), sx = Math.sign(dx), sy = Math.sign(dy), a = Math.abs(dx) > Math.abs(dy) ? [x0 + sx * (Math.abs(dx) - d) / 2, y0] : [x0, y0 + sy * (Math.abs(dy) - d) / 2]; return `M${x0} ${y0}L${a[0]} ${a[1]}L${a[0] + sx * d} ${a[1] + sy * d}L${x1} ${y1}` }

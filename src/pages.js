@@ -1,10 +1,10 @@
 import { LIBRARY } from './library.js'
 import { $, el } from './ui.js'
-import { KINDS, squareTo, isConvex, cleanBox } from './check.js'
+import { KINDS, squareTo, isConvex, cleanBoard, PIECES } from './check.js'
 import { api, photoOf, getKey, setKey, WEB } from './store.js'
 
 const page = (...kids) => $('page').replaceChildren(...kids)
-export const getBoard = id => api('boards/' + encodeURIComponent(id))
+export const getBoard = async id => cleanBoard(await api('boards/' + encodeURIComponent(id))) // boards saved by older versions lack newer fields
 const home = () => el('a', { href: '?', className: 'back' }, 'All boards')
 const button = (text, onclick, className = 'btn') => el('button', { type: 'button', className, onclick }, text)
 
@@ -19,14 +19,14 @@ export async function library() {
 
 /* ---------- upload: choose, straighten, find parts ---------- */
 export function upload() {
-  const input = el('input', { type: 'file', accept: 'image/*', id: 'file' }), drop = el('label', { className: 'drop', htmlFor: 'file' }, el('strong', 'Choose a photo of a board'), el('span', 'Or drop one here. Straight from above, in even light, works best.'), input), msg = el('p', { className: 'msg', role: 'alert' })
+  const input = el('input', { type: 'file', accept: 'image/*', id: 'file' }), drop = el('label', { className: 'drop', htmlFor: 'file' }, el('strong', 'Choose a photo of a board or a circuit drawing'), el('span', 'Or drop one here. Schematics and hand-drawn circuits work too. Straight from above, in even light, is best.'), input), msg = el('p', { className: 'msg', role: 'alert' })
   page(home(), el('h1', 'Add a board'), drop, msg)
   const take = async file => { if (!file) return; try { const img = await createImageBitmap(file, { imageOrientation: 'from-image' }); straighten(img, file.name) } catch { msg.textContent = 'That file isn’t a photo this browser can open. Try a JPG or PNG.' } }
   input.onchange = () => take(input.files[0]); drop.ondragover = e => e.preventDefault(); drop.ondrop = e => { e.preventDefault(); take(e.dataTransfer.files[0]) }
 }
 function straighten(img, fileName) {
-  const k = Math.min(1, 1800 / Math.max(img.width, img.height)), W = Math.round(img.width * k), H = Math.round(img.height * k), src = el('canvas', { width: W, height: H }), g = src.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, W, H)
-  const at = [[.06, .06], [.94, .06], [.94, .94], [.06, .94]], names = ['Top left', 'Top right', 'Bottom right', 'Bottom left'], svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon'); svg.setAttribute('viewBox', '0 0 1 1'); svg.setAttribute('preserveAspectRatio', 'none'); svg.append(poly)
+  const k = Math.min(1, 4000 / Math.max(img.width, img.height)), W = Math.round(img.width * k), H = Math.round(img.height * k), src = el('canvas', { width: W, height: H }), g = src.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, W, H)
+  const at = [[.03, .03], [.97, .03], [.97, .97], [.03, .97]], names = ['Top left', 'Top right', 'Bottom right', 'Bottom left'], svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon'); svg.setAttribute('viewBox', '0 0 1 1'); svg.setAttribute('preserveAspectRatio', 'none'); svg.append(poly)
   const stage = el('div', { className: 'photo' }, src, svg), msg = el('p', { className: 'msg', role: 'alert' }), name = el('input', { value: /^(screenshot|img|dsc|image|photo|pxl|whatsapp)/i.test(fileName) ? '' : fileName.replace(/\.\w+$/, '').slice(0, 60), placeholder: 'My board', maxLength: 60 })
   stage.style.aspectRatio = `${W} / ${H}`; stage.style.setProperty('--ratio', W / H)
   const grips = at.map((p, i) => { const b = el('button', { type: 'button', className: 'grip', ariaLabel: names[i] + ' corner' }); drag(b, stage, (x, y) => { p[0] = x; p[1] = y; place() }, () => p); stage.append(b); return b })
@@ -43,7 +43,7 @@ function straighten(img, fileName) {
     } catch (e) { msg.className = 'msg'; msg.textContent = e.message; btns.forEach(b => b.disabled = false); if (id) { btns[0].textContent = 'Try again'; btns[0].onclick = () => location.assign(`?board=${id}&edit&find`); btns[1].onclick = () => location.assign(`?board=${id}&edit`); msg.append(' Your photo is saved.') } }
   }
   const btns = [button('Find the parts', () => go(true, btns)), button('Mark them myself', () => go(false, btns), 'btn quiet')]
-  page(home(), el('h1', 'Line up the corners'), el('p', { className: 'lead' }, 'Drag each dot onto a corner of the board.'), stage, el('div', { className: 'row' }, el('label', { className: 'field' }, 'Name', name), ...btns), msg,
+  page(home(), el('h1', 'Line up the corners'), el('p', { className: 'lead' }, 'Drag each dot onto a corner of the board. For a drawing, put the dots around all of it.'), stage, el('div', { className: 'row' }, el('label', { className: 'field' }, 'Name', name), ...btns), msg,
     keyBox(), el('p', { className: 'note' }, '“Find the parts” sends this photo to Google’s Gemini. On its free plan, Google may keep it, and people may look at it, to improve its products. “Mark them myself” keeps the photo on this ' + (WEB ? 'device. Boards you add are kept in this browser only, so clearing its data removes them.' : 'computer.')))
 }
 // On the website each visitor uses their own Gemini key
@@ -63,17 +63,20 @@ const drag = (n, stage, move, get) => {
   n.onkeydown = e => { const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); const s = e.shiftKey ? 0.02 : 0.003, [x, y] = get(); move(Math.min(1, Math.max(0, x + d[0] * s)), Math.min(1, Math.max(0, y + d[1] * s))) }
 }
 function warp(g, W, H, c) {
-  const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]); let w = Math.max(len(c[0], c[1]), len(c[3], c[2])), h = Math.max(len(c[0], c[3]), len(c[1], c[2])); const k = Math.min(1, 1600 / Math.max(w, h)); w = Math.max(2, Math.round(w * k)); h = Math.max(2, Math.round(h * k))
+  const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]); let w = Math.max(len(c[0], c[1]), len(c[3], c[2])), h = Math.max(len(c[0], c[3]), len(c[1], c[2])); const k = Math.min(1, 3600 / Math.max(w, h)); w = Math.max(2, Math.round(w * k)); h = Math.max(2, Math.round(h * k))
   const map = squareTo(c, w, h), from = g.getImageData(0, 0, W, H).data, out = el('canvas', { width: w, height: h }), o = out.getContext('2d'), to = o.createImageData(w, h)
   for (let y = 0, n = 0; y < h; y++) for (let x = 0; x < w; x++, n += 4) { const [u, v] = map(x + .5, y + .5), a = Math.min(W - 2, Math.max(0, u - .5)), b = Math.min(H - 2, Math.max(0, v - .5)), i = a | 0, j = b | 0, p = a - i, q = b - j, m = (j * W + i) * 4, d = m + W * 4
     for (let s = 0; s < 3; s++) to.data[n + s] = (from[m + s] * (1 - p) + from[m + 4 + s] * p) * (1 - q) + (from[d + s] * (1 - p) + from[d + 4 + s] * p) * q; to.data[n + 3] = 255 }
   o.putImageData(to, 0, 0); return out
 }
+// parts found but the explanations failed: a retry only needs the second half
+const halfDone = b => b.parts.length > 0 && b.parts.every(p => !p.simple.does && p.certainty !== 'hand')
 async function analyse(id, photo, say) {
-  say('Looking for parts. This can take a minute…'); const board = await api(`boards/${id}/find`, 'POST', {})
-  if (!board.parts.length) throw Error('No parts found. Check that the photo shows a circuit board, or mark the parts yourself.')
+  let board = await getBoard(id)
+  if (!halfDone(board)) { say('Sending the photo and looking for parts. This can take a minute or two…'); board = await api(`boards/${id}/find`, 'POST', { pieces: PIECES.map(([x, y, k]) => { const [w, h] = [photo.naturalWidth ?? photo.width, photo.naturalHeight ?? photo.height], c = el('canvas', { width: Math.round(w * k), height: Math.round(h * k) }); c.getContext('2d').drawImage(photo, -x * w, -y * h, w, h); return c.toDataURL('image/jpeg', 0.92).split(',')[1] }) }) }
+  if (!board.parts.length) throw Error('No parts found. Check that the picture shows a circuit board or a circuit drawing, or mark the parts yourself.')
   say(`Found ${board.parts.length} parts. Reading the chips and writing explanations…`)
-  const W = photo.width ?? photo.naturalWidth, H = photo.height ?? photo.naturalHeight, big = board.parts.filter(p => ['chip', 'module', 'transistor', 'crystal'].includes(p.kind)).sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3]).slice(0, 8)
+  const W = photo.naturalWidth ?? photo.width, H = photo.naturalHeight ?? photo.height, big = board.parts.filter(p => ['chip', 'module', 'transistor', 'crystal'].includes(p.kind)).sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3]).slice(0, 8)
   const crops = big.map(p => { const [x, y, w, h] = [p.box[0] * W, p.box[1] * H, p.box[2] * W, p.box[3] * H], k = 512 / Math.max(w, h), c = el('canvas', { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) }); c.getContext('2d').drawImage(photo, x, y, w, h, 0, 0, c.width, c.height); return { id: p.id, image: c.toDataURL('image/jpeg', 0.9).split(',')[1] } })
   return api(`boards/${id}/explain`, 'POST', { crops })
 }
@@ -100,10 +103,10 @@ export async function edit(id) {
   }
   const save = async () => { for (const p of board.parts) if (!p.name.trim()) { pick(p); throw Error('Give this part a name first.') } board = await api('boards/' + id, 'PUT', board); dirty = false; draw() }
   const run = f => async e => { const all = [...document.querySelectorAll('#page .btn')]; all.forEach(b => b.disabled = true); msg.className = 'msg'; msg.textContent = ''; try { await f(e) } catch (e) { msg.className = 'msg'; msg.textContent = e.message } all.forEach(b => b.disabled = false) }
-  const find = run(async () => { if (board.parts.length && !confirmed('find')) return; msg.className = 'msg busy'; if (dirty) await save(); try { await analyse(id, img, t => msg.textContent = t) } catch (e) { board = await getBoard(id); draw(); throw e } location.assign(`?board=${id}`) })
+  const find = run(async () => { if (board.parts.length && !halfDone(board) && !confirmed('find')) return; msg.className = 'msg busy'; if (dirty) await save(); try { await analyse(id, img, t => msg.textContent = t) } catch (e) { board = await getBoard(id); draw(); throw e } location.assign(`?board=${id}`) })
   // the second press confirms, so nothing is lost by one stray click
   let armed; const confirmed = what => { if (armed === what) return true; armed = what; msg.textContent = what === 'find' ? 'This replaces the parts below with new ones. Press again to go ahead.' : 'This removes the board from your library. Press again to go ahead.'; return false }
   addEventListener('beforeunload', e => { if (dirty) e.preventDefault() })
-  page(home(), el('div', { className: 'row' }, el('label', { className: 'field' }, 'Board name', name), button('Save and explore', run(async () => { await save(); if (!board.parts.length) throw Error('Saved. Add at least one part to explore it.'); location.assign(`?board=${id}`) })), button('Add a part', () => { const p = { id: '', name: 'New part', kind: 'chip', box: [.44, .44, .12, .12], marking: '', certainty: 'hand', simple: { does: '', here: '' }, expert: { does: '', here: '' }, died: '' }; board.parts.push(p); dirty = true; add(p); pick(p) }, 'btn quiet'), button('Find parts with AI', find, 'btn quiet'), button('Delete board', run(async () => { if (!confirmed('delete')) return; await api('boards/' + id, 'DELETE'); dirty = false; location.assign('?') }), 'btn quiet')), msg, keyBox(), el('div', { className: 'bench' }, stage, form))
+  page(home(), el('div', { className: 'row' }, el('label', { className: 'field' }, 'Board name', name), el('label', { className: 'field' }, 'This is', el('select', { onchange: e => { board.type = e.target.value; dirty = true } }, ...[['board', 'a circuit board'], ['diagram', 'a circuit drawing']].map(([value, t]) => el('option', { value, selected: board.type === value }, t)))), button('Save and explore', run(async () => { await save(); if (!board.parts.length) throw Error('Saved. Add at least one part to explore it.'); location.assign(`?board=${id}`) })), button('Add a part', () => { const p = { id: '', name: 'New part', kind: 'chip', box: [.44, .44, .12, .12], marking: '', certainty: 'hand', simple: { does: '', here: '' }, expert: { does: '', here: '' }, died: '' }; board.parts.push(p); dirty = true; add(p); pick(p) }, 'btn quiet'), button('Find parts with AI', find, 'btn quiet'), button('Delete board', run(async () => { if (!confirmed('delete')) return; await api('boards/' + id, 'DELETE'); dirty = false; location.assign('?') }), 'btn quiet')), msg, keyBox(), el('div', { className: 'bench' }, stage, form))
   draw(); if (new URLSearchParams(location.search).has('find')) { history.replaceState(null, '', `?board=${id}&edit`); find() }
 }

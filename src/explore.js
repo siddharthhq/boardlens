@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { CX, CY, X, Y, T, canvasOf, texture, std, M, Kit, planar } from './kit.js'
+import { CX, CY, X, Y, T, canvasOf, texture, std, M, Kit, planar, rounded, route } from './kit.js'
 import { $, el, still, level, onLevel } from './ui.js'
 
 const springs = [] // everything that moves is a spring, so any motion can be interrupted mid-way
@@ -65,7 +65,7 @@ export function explore(def) {
   board.add(solder.build())
 
   /* ---------- state ---------- */
-  const state = { hot: null, sel: null, apart: false, apartAt: -1e4, flipped: false, flow: false, tour: null }
+  const state = { hot: null, sel: null, apart: false, apartAt: -1e4, flipped: false, flow: null, flowAt: 0, tour: null }
   const YAW = 0.42, TILT = 1.16, DIST = 62
   const flip = new Spring(0, 5.2, 0.85), zoom = new Spring(0.92, 8), panX = new Spring(0, 8), panY = new Spring(0, 8), leanX = new Spring(0, 5), leanY = new Spring(0, 5)
   const room = new Spring(still ? 1 : 0, 6), lit = new Spring(0, 11), bx = new Spring(0, 15), by = new Spring(0, 15), bz = new Spring(0, 15); room.to = 1
@@ -77,6 +77,7 @@ export function explore(def) {
   function hover(p) { clearTimeout(hoverTimer); if (p === state.hot) return; const go = () => { state.hot = p; aim() }; p ? go() : hoverTimer = setTimeout(go, 110) }
   function select(p) {
     if (state.tour !== null) endTour()
+    if (p && state.flow !== null) setFlow(null)
     const was = state.sel; state.sel = p; clearTimeout(hoverTimer); state.hot = null
     $('panel').inert = !p; document.body.classList.toggle('reading', !!p)
     if (p) {
@@ -92,20 +93,21 @@ export function explore(def) {
   }
   onLevel(() => state.sel && fill(state.sel))
   const step = d => { const set = parts.filter(usable), i = set.indexOf(state.sel); select(set[(i + d + set.length) % set.length]) }
-  function setFlip(on) { if (on === state.flipped) return; state.flipped = on; flip.to += Math.PI; $('flip').setAttribute('aria-pressed', on); if (on) { setApart(false); setFlow(false) } aim() }
-  function setApart(on) { if (state.apart !== on) { state.apart = on; state.apartAt = performance.now() } $('apart').setAttribute('aria-pressed', on); aim() }
+  function setFlip(on) { if (on === state.flipped) return; state.flipped = on; flip.to += Math.PI; $('flip').setAttribute('aria-pressed', on); if (on) { setApart(false); setFlow(null) } aim() }
+  function setApart(on) { if (on) setFlow(null); if (state.apart !== on) { state.apart = on; state.apartAt = performance.now() } $('apart').setAttribute('aria-pressed', on); aim() }
   function aim() { // sets where every spring is heading
-    const { hot, sel } = state, focus = hot ?? sel, since = performance.now() - state.apartAt
+    const { hot, sel } = state, focus = hot ?? sel ?? steps[state.flow]?.a, fed = state.flow !== null && !hot, since = performance.now() - state.apartAt
     for (const p of parts) {
       let up = (still || since > p.wait ? state.apart : !state.apart) ? p.apart : 0
       if (p.top < 0.1) up = 0 // bare pads and holes are part of the board: they light up but stay put
       else if (!state.flipped && (p === hot || p === sel)) up += sel ? 0.45 + p.top * 0.2 : 0.6 + p.top * 0.35
-      else if (focus && !state.flipped) up += 0.1 * Math.exp(-((Math.hypot(p.cx - focus.cx, p.cy - focus.cy) / 220) ** 2)) // neighbours ripple
+      else if (fed && p === focus) up += 0.3
+      else if (focus && !fed && !state.flipped) up += 0.1 * Math.exp(-((Math.hypot(p.cx - focus.cx, p.cy - focus.cy) / 220) ** 2)) // neighbours ripple
       p.up.to = up; p.el.classList.toggle('hot', p === hot || p === sel); p.el.setAttribute('aria-pressed', p === sel); p.el.disabled = !usable(p)
     }
-    room.to = sel ? 0.5 : focus ? 0.62 : state.flow ? 0.5 : 1; lit.to = focus ? 1 : 0
+    room.to = sel ? 0.5 : state.flow !== null ? (steps[state.flow] ? 0.4 : 0.75) : focus ? 0.62 : 1; lit.to = focus ? 1 : 0
     if (focus) { const q = state.flipped && focus.pinBack ? focus.pinBack : focus.pin; [bx, by, bz].forEach((s, i) => { s.to = i < 2 ? q.getComponent(i) : 0; if (lit.x < 0.02) s.x = s.to }) }
-    zoom.to = sel ? Math.min(3.1, Math.max(1.5, 5 / (sel.size + 1))) * (phone ? 0.85 : 1) : state.apart ? 0.84 : state.flow ? 0.86 : 1
+    zoom.to = sel ? Math.min(3.1, Math.max(1.5, 5 / (sel.size + 1))) * (phone ? 0.85 : 1) : state.apart ? 0.84 : state.flow !== null ? 0.8 : 1
     if (hot && hot !== sel) { $('tip').replaceChildren(hot.name, el('small', hot.ref ?? '')); if (!$('side').matches(':hover')) keepInView(hot.el) } $('tip').classList.toggle('on', !!hot && hot !== sel); canvas.style.cursor = hot ? 'pointer' : ''
     wake()
   }
@@ -132,27 +134,49 @@ export function explore(def) {
   $('close').onclick = () => { const p = state.sel; select(null); p?.el.focus({ preventScroll: true }) }
   $('prev').onclick = () => step(-1); $('next').onclick = () => step(1)
 
-  /* ---------- follow the power: pulses hop from part to part in the order the power goes ---------- */
-  const byId = new Map(parts.map(p => [p.id, p])), depth = {}, TRAIL = 9
-  const edges = (def.flow ?? []).map(([a, b]) => ({ a: byId.get(a), b: byId.get(b) })).filter(e => e.a && e.b)
-  { // how many hops each part is from a power input
-    let ring = edges.map(e => e.a.id).filter(id => !edges.some(e => e.b.id === id)); if (!ring.length && edges.length) ring = [edges[0].a.id]
-    for (let d = 0; ring.length; d++) { ring.forEach(id => depth[id] ??= d); ring = edges.filter(e => ring.includes(e.a.id) && depth[e.b.id] === undefined).map(e => e.b.id) }
+  /* ---------- follow the power: one step at a time, light runs along the board and switches parts on ---------- */
+  const byId = new Map(parts.map(p => [p.id, p])), edges = (def.flow ?? []).map(([a, b]) => ({ a: byId.get(a), b: byId.get(b) })).filter(e => e.a && e.b)
+  const steps = (() => { // one step per part that passes power on, nearest the input first
+    const from = new Map(), depth = new Map(); edges.forEach(e => from.has(e.a) ? from.get(e.a).push(e) : from.set(e.a, [e]))
+    const walk = p => { const seen = new Map([[p, 0]]); for (const [q, n] of seen) for (const { b } of from.get(q) ?? []) if (!seen.has(b)) seen.set(b, n + 1); return seen }
+    const starts = [...from.keys()].filter(a => !edges.some(e => e.b === a)); if (!starts.length && edges.length) starts.push(edges[0].a)
+    for (const p of starts) { const seen = walk(p), meet = [...seen].find(([q]) => depth.has(q)), late = meet ? Math.max(0, depth.get(meet[0]) - meet[1]) : 0; seen.forEach((n, q) => depth.has(q) || depth.set(q, n + late)) } // a second input joins in where it's needed
+    return [...from].sort((a, b) => (depth.get(a[0]) ?? 99) - (depth.get(b[0]) ?? 99)).map(([a, list]) => ({ a, list }))
+  })()
+  const glowMap = texture(canvasOf(8, 64, 1, g => { const f = g.createLinearGradient(0, 0, 0, 64); [[0, '#fff0'], [.3, '#ffffff30'], [.4, '#fff'], [.6, '#fff'], [.7, '#ffffff30'], [1, '#fff0']].forEach(s => f.addColorStop(...s)); g.fillStyle = f; g.fillRect(0, 0, 8, 64) })), wires = new THREE.Group(); wires.visible = false; board.add(wires)
+  const light = o => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, ...o })
+  steps.forEach(({ list }, at) => list.forEach(e => { // a strip of light along the same path as the copper
+    const n = route([e.a.cx, e.a.cy], [e.b.cx, e.b.cy]).match(/-?[\d.]+(e-?\d+)?/g).map(Number), ends = n.flatMap((v, i) => i % 2 ? [] : [[v, n[i + 1]]]), path = []
+    ends.slice(1).forEach(([x, y], i) => { const [a, b] = ends[i], d = Math.hypot(x - a, y - b), m = Math.ceil(d / 12); for (let j = 0; j < m; j++) path.push([a + (x - a) * j / m, b + (y - b) * j / m]) }); path.push(ends.at(-1))
+    const pos = [], uv = [], index = [], half = 0.2; e.far = [0]; path.forEach(([x, y], i) => { const [a, b] = path[Math.max(0, i - 1)], [c, d] = path[Math.min(path.length - 1, i + 1)], l = Math.hypot(c - a, d - b) || 1, nx = (d - b) / l * half, ny = (c - a) / l * half; if (i) e.far.push(e.far[i - 1] + Math.hypot(x - a, y - b)); pos.push(X(x) + nx, Y(y) + ny, 0.03, X(x) - nx, Y(y) - ny, 0.03); uv.push(0, 1, 0, 0); if (i) index.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i, 2 * i - 1, 2 * i + 1) })
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(path.length * 8), 4)); g.setIndex(index)
+    e.at = at; e.strip = new THREE.Mesh(g, light({ map: glowMap, vertexColors: true, side: THREE.DoubleSide })); e.strip.frustumCulled = false; e.strip.renderOrder = 2; wires.add(e.strip)
+  }))
+  for (const p of new Set(edges.flatMap(e => [e.a, e.b]))) { // a lit frame round each part that has power
+    p.live = new Spring(0, 12); p.frames = p.boxes.map(([x, y, w, h]) => { const s = rounded(x - 13, y - 13, w + 26, h + 26, 12); s.holes.push(new THREE.Path(rounded(x - 5, y - 5, w + 10, h + 10, 6).getPoints(8))); const m = new THREE.Mesh(new THREE.ShapeGeometry(s, 8), light({ color: 0xffa62b })); m.position.z = 0.035; wires.add(m); return m })
   }
-  const pulses = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ sizeAttenuation: false, map: haloMap, vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }))
-  for (const k of ['position', 'color']) pulses.geometry.setAttribute(k, new THREE.BufferAttribute(new Float32Array(edges.length * TRAIL * 3), 3))
-  pulses.frustumCulled = false; pulses.visible = false; pulses.renderOrder = 5; board.add(pulses)
-  function movePulses(now) {
-    const pos = pulses.geometry.attributes.position, col = pulses.geometry.attributes.color
-    edges.forEach(({ a, b }, i) => { const phase = still ? 0.5 : ((now / 800 - (depth[a.id] ?? 0)) % 3 + 3) % 3, far = a.pin.distanceTo(b.pin), za = a.top + a.up.x, zb = b.top + b.up.x
-      for (let j = 0; j < TRAIL; j++) { const u = phase * 1.15 - j * 0.03, n = i * TRAIL + j, on = u > 0 && u < 1 ? (1 - j / TRAIL) ** 1.6 : 0, q = Math.min(1, Math.max(0, u)), e = q * q * (3 - 2 * q)
-        pos.setXYZ(n, a.pin.x + (b.pin.x - a.pin.x) * e, a.pin.y + (b.pin.y - a.pin.y) * e, za + (zb - za) * e + Math.sin(e * Math.PI) * (0.4 + far * 0.12)); col.setXYZ(n, on, on * 0.62, on * 0.16) } })
-    pos.needsUpdate = col.needsUpdate = true
+  const RUN = 1100, EACH = 7500; let flowTimer
+  function movePower(now) {
+    const t = now - state.flowAt
+    for (const e of edges) { const c = e.strip.geometry.attributes.color, end = e.far.at(-1), old = e.at < state.flow, head = old || still ? end + 200 : e.at === state.flow ? Math.max(0, t / RUN) * (end + 60) : -1
+      e.far.forEach((d, i) => { const tip = Math.max(0, 1 - Math.abs(head - d) / 60), wave = still ? 0.5 : (0.5 + 0.5 * Math.cos((d - now * 0.16) / 150 * 2 * Math.PI)) ** 3, v = d > head ? 0 : Math.min(1, (old ? 0.22 : 0.7) + wave * (old ? 0.3 : 0.3) + tip), hot = old ? 0 : Math.max(wave, tip); for (const q of [2 * i, 2 * i + 1]) c.setXYZW(q, 1, 0.55 + 0.35 * hot, 0.1 + 0.55 * hot, v) }); c.needsUpdate = true }
+    for (const p of parts) if (p.live) { p.live.to = edges.some(e => e.at < state.flow || e.at === state.flow && (e.a === p || (e.b === p && (still || t > RUN)))) ? 1 : 0; const current = !steps[state.flow] || edges.some(e => e.at === state.flow && (e.a === p || e.b === p)); p.frames.forEach(m => m.material.opacity = Math.max(0, p.live.x) * (current ? 1 : 0.4)); p.el.classList.toggle('hot', p.live.to === 1) }
   }
-  const caption = (text, touring) => { $('caption').classList.toggle('on', !!text); if (text) $('cap-text').textContent = text; $('cap-nav').hidden = !touring }
-  function setFlow(on) { if (on === state.flow) return; state.flow = pulses.visible = on; $('flow').setAttribute('aria-pressed', on); caption(on && `${def.flowNote ?? ''} The dots show the order, not the exact copper tracks.`.trim()); aim() }
-  $('flow').hidden = !edges.length
-  $('flow').onclick = () => { if (state.sel || state.tour !== null) select(null); setFlip(false); setFlow(!state.flow) }
+  const caption = (text, stepping, title = '') => { $('caption').classList.toggle('on', !!text); if (text) { $('cap-text').textContent = text; $('cap-title').textContent = title; $('cap-title').hidden = !title } $('cap-nav').hidden = !stepping }
+  function setFlow(i) { // null switches it off; one past the last step shows everything lit
+    clearTimeout(flowTimer); if (i === state.flow || i > steps.length) i = null
+    state.flow = i; state.flowAt = performance.now(); wires.visible = i !== null; $('flow').setAttribute('aria-pressed', i !== null); document.body.classList.toggle('powering', i !== null)
+    if (i === null) { caption(null); parts.forEach(p => p.live && (p.live.x = p.live.to = 0)); return aim() }
+    const s = steps[i], last = i === steps.length, names = s?.list.map(e => e.b.name) ?? []
+    if (last) caption(`${def.flowNote || 'Every part on the power path is on.'} The glowing lines show who feeds whom, not every real track.`, true, 'Everything has power')
+    else caption(s.a[level()].here || s.a[level()].does, true, `${s.a.name} → ${names.length > 4 ? names.slice(0, 3).join(', ') + ` and ${names.length - 3} more` : names.join(', ')}`)
+    $('cap-count').textContent = `${Math.min(i + 1, steps.length)} / ${steps.length}`; $('cap-next').textContent = last ? 'Finish' : 'Next'; $('cap-back').disabled = i === 0
+    if (!still && !last) flowTimer = setTimeout(() => setFlow(i + 1), EACH)
+    aim()
+  }
+  $('flow').hidden = !steps.length
+  $('flow').onclick = () => { if (state.flow !== null) return setFlow(null); if (state.sel || state.tour !== null) select(null); setFlip(false); setApart(false); setFlow(0) }
+  onLevel(() => { const s = steps[state.flow]; if (s) $('cap-text').textContent = s.a[level()].here || s.a[level()].does })
 
   /* ---------- 60-second tour ---------- */
   const stops = (def.tour ?? []).map(([id, line]) => ({ p: byId.get(id), line })).filter(s => s.p)
@@ -160,16 +184,17 @@ export function explore(def) {
   function visit(i) {
     clearTimeout(tourTimer); if (i >= stops.length) return select(null)
     state.tour = i; state.sel = stops[i].p; state.hot = null; document.body.classList.add('touring'); $('tour').setAttribute('aria-pressed', true)
-    $('cap-count').textContent = `${i + 1} / ${stops.length}`; caption(stops[i].line, true); $('cap-next').textContent = i === stops.length - 1 ? 'Finish' : 'Next'
+    $('cap-count').textContent = `${i + 1} / ${stops.length}`; caption(stops[i].line, true); $('cap-next').textContent = i === stops.length - 1 ? 'Finish' : 'Next'; $('cap-back').disabled = i === 0
     if (!still) tourTimer = setTimeout(() => visit(i + 1), 60000 / stops.length) // with reduced motion on, the reader moves it along
     aim()
   }
   function endTour() { clearTimeout(tourTimer); state.tour = null; state.sel = null; document.body.classList.remove('touring'); $('tour').setAttribute('aria-pressed', false); caption(null) }
   $('tour').hidden = !stops.length
-  $('tour').onclick = () => { if (state.tour !== null) return select(null); if (state.sel) select(null); setFlip(false); setApart(false); setFlow(false); visit(0) }
-  $('cap-next').onclick = () => visit(state.tour + 1); $('cap-stop').onclick = () => select(null)
+  $('tour').onclick = () => { if (state.tour !== null) return select(null); if (state.sel) select(null); setFlip(false); setApart(false); setFlow(null); visit(0) }
+  const go = d => { const i = (state.tour ?? state.flow) + d; if (i >= 0) state.tour !== null ? visit(i) : setFlow(i) }
+  $('cap-next').onclick = () => go(1); $('cap-back').onclick = () => go(-1); $('cap-stop').onclick = () => { setFlow(null); select(null) }
 
-  addEventListener('keydown', e => { if (e.target.closest?.('input')) return; if (state.tour !== null) { if (e.key === 'Escape') select(null); if (e.key === 'ArrowRight') visit(state.tour + 1); if (e.key === 'ArrowLeft') visit(Math.max(0, state.tour - 1)); return } if (!state.sel) return; if (e.key === 'Escape') $('close').click(); if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1) })
+  addEventListener('keydown', e => { if (e.target.closest?.('input')) return; if (state.tour !== null || state.flow !== null) { if (e.key === 'Escape') $('cap-stop').click(); if (e.key === 'ArrowRight') go(1); if (e.key === 'ArrowLeft') go(-1); return } if (!state.sel) return; if (e.key === 'Escape') $('close').click(); if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1) })
 
   /* ---------- frame ---------- */
   parts.forEach(p => p.group3.traverse(o => o.material?.map && renderer.initTexture(o.material.map)))
@@ -195,12 +220,12 @@ export function explore(def) {
     scene.updateMatrixWorld(); board.localToWorld(beam.target.position.set(bx.x, by.x, bz.x)); beam.position.copy(beam.target.position).add(v.set(-5, 24, 3))
     const az = -(YAW + leanX.x), t = TILT + leanY.x, dist = DIST / zoom.x, s = ppu * zoom.x // the camera moves, the board stays put
     const dir = new THREE.Vector3(Math.sin(az) * Math.cos(t), Math.sin(t), Math.cos(az) * Math.cos(t)); rightV.set(Math.cos(az), 0, -Math.sin(az)); upV.crossVectors(dir, rightV)
-    if (state.sel) { pinOf(state.sel); if (!state.flipped) v.addScaledVector(new THREE.Vector3(0, 1, 0), state.sel.up.to - state.sel.up.x); panX.to = v.dot(rightV) + (phone || state.tour !== null ? 0 : 200 / s); panY.to = v.dot(upV) - (phone ? H * (state.tour !== null ? 0.1 : 0.22) / s : 0) } else { panX.to = phone ? -0.35 : -110 / s; panY.to = (phone ? -30 / s : 0.3) + (state.apart ? 1.4 : state.flow ? (phone ? -0.6 : -1.3) : 0) }
+    if (state.sel) { pinOf(state.sel); if (!state.flipped) v.addScaledVector(new THREE.Vector3(0, 1, 0), state.sel.up.to - state.sel.up.x); panX.to = v.dot(rightV) + (phone || state.tour !== null ? 0 : 200 / s); panY.to = v.dot(upV) - (phone ? H * (state.tour !== null ? 0.1 : 0.22) / s : 0) } else { const fed = state.flow !== null; panX.to = phone ? -0.35 : (fed ? 85 : -110) / s; panY.to = (phone ? -30 / s : 0.3) + (state.apart ? 1.4 : fed && phone ? -4 : 0) }
     const look = rightV.clone().multiplyScalar(panX.x).addScaledVector(upV, panY.x); camera.position.copy(look).addScaledVector(dir, dist); camera.up.copy(upV); camera.lookAt(look); camera.updateMatrixWorld()
     if (state.hot) { pinOf(state.hot).project(camera); const tw = $('tip').offsetWidth; $('tip').style.transform = `translate3d(${Math.min(W - tw - 16, (v.x + 1) / 2 * W).toFixed(1)}px,${Math.max(16, (1 - v.y) / 2 * H - 96).toFixed(1)}px,0)` }
-    if (state.flow) { pulses.material.size = 0.7 * s; movePulses(now) }
+    if (state.flow !== null) movePower(now)
     renderer.render(scene, camera)
-    if (springs.some(s => s.moving) || now - state.apartAt < 500 || (state.flow && !still)) requestAnimationFrame(frame); else running = false
+    if (springs.some(s => s.moving) || now - state.apartAt < 500 || (state.flow !== null && !still)) requestAnimationFrame(frame); else running = false
   }
   function resize() {
     W = innerWidth; H = innerHeight; phone = W < 760; document.body.classList.toggle('phone', phone)
@@ -215,6 +240,6 @@ export function explore(def) {
   if (!still && def.blink) setInterval(() => document.hidden || shine(def.blink, 1 - byId.get(def.blink).shine.to), 1000)
   if (!still && def.chatter) setInterval(() => { const on = def.chatter.when.includes(state.sel?.id); for (const id of def.chatter.lights) shine(id, on && Math.random() > .45 ? 1 : 0) }, 110)
   // for the automated test only
-  window.dbg = () => ({ running, sharp, tour: state.tour, flow: state.flow })
+  window.dbg = () => ({ running, sharp, tour: state.tour, flow: state.flow, steps: steps.map(s => s.a.name + ' > ' + s.list.map(e => e.b.name).join(', ')), lit: parts.filter(p => p.live?.to).length })
   window.probe = () => parts.map(p => { pinOf(p).project(camera); return { name: p.name, x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H, up: p.up.x, glow: lit.x, hot: p === state.hot, sel: p === state.sel, end: 0 } })
 }

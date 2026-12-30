@@ -1,10 +1,11 @@
 import * as THREE from 'three'
-import { setPlan, X, Y, canvasOf, label, std, M, Kit } from './kit.js'
+import { setPlan, X, Y, canvasOf, label, std, M, Kit, route } from './kit.js'
 import { KINDS } from './check.js'
 
 /* ---------- how each kind of part is drawn: (kit, box in plan px, height, options) ---------- */
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), many = (n, f) => Array.from({ length: n }, (_, i) => f(i))
 const tint = new Map(), paint = (c, rough = 0.55, metal = 0) => { const k = [c, rough, metal].join(); if (!tint.has(k)) tint.set(k, std({ color: c, roughness: rough, metalness: metal })); return tint.get(k) }
+const AMBER = paint(0xc98a3c, 0.5), BANDS = [0x7a3b1d, 0x15171a, 0xc0392b, 0xd9a72b].map(c => paint(c, 0.5))
 const BLUE = paint(0x1769b5, 0.45), GREEN = paint(0x2c7d4f, 0.6), IVORY = paint(0xe9e4d6, 0.5)
 const bx = (k, [x, y, w, h], z0, z1, mat, r = 3) => w > 1 && h > 1 && k.box(x, y, w, h, z0, z1, mat, r, clamp(Math.min(w, h) / 350, 0.002, 0.03))
 // a frame that points the open end of a part any way: u runs from the back to the mouth, v runs across
@@ -56,33 +57,41 @@ export const LOOKS = {
   fins(k, b, H, o) { const [x, y, w, d] = b, h = o.arms ? d * 1.87 : d * 1.5, dark = paint(0x25282d, 0.4, 0.5); bx(k, [x, y + h * 0.52, w, h * 0.13], 0.05, H, dark); many(6, i => bx(k, [x + (w - 12) * i / 5, y, 12, h * 0.55], 0.05, H, dark, 2)); if (o.arms) for (const u of [0, w - 12]) bx(k, [x + u, y + h * 0.6, 12, h * 0.4], 0.05, H, dark, 2) },
   tower(k, b, H, o) { const [x, y, w, h] = b, n = 15, d = h * 0.36; bx(k, [x, y, w, d * 0.35], 0.3, H, M.alu); bx(k, [x, y + d * 0.3, w, d * 0.7], 0.3, H * 0.76, M.chip); many(n, i => { const c = x + w * (i + .5) / n, long = i % 2, yy = y + (long ? h - 8 : h * 0.62); bx(k, [c - 4, y + d * 0.6, 8, yy - y - d * 0.6 + 8], 0.3, 0.36, M.tin, 1); bx(k, [c - 4, yy, 8, 8], 0.02, 0.36, M.tin, 1) }); k.add(new THREE.SphereGeometry(0.17, 24, 12).scale(1, 0.4, 1).translate(X(x + w / 2), Y(y + d), H * 0.6), M.metal) },
   card(k, b) { const [x, y, w, h] = b; bx(k, [x, y, w * 5, h], -0.52, -0.42, M.chip, 6); bx(k, [x + w * 1.4, y - 8, w * 4.6, h + 16], -0.6, -0.34, M.metal) },
+  // parts with wire legs, as in hand-made circuits
+  axial(k, b, H) { const v = b[3] > b[2], F = frame(b, v ? 'b' : 'r'), r = Math.min(F.A * 0.46, F.L * 0.15), z = r / 100 + 0.05, rod = (a, e, q, mat) => { const g = new THREE.CylinderGeometry(q / 100, q / 100, (e - a) * F.L / 100, 28), [x, y] = F.at(F.L * (a + e) / 2, F.A / 2, 0, 0); if (!v) g.rotateZ(Math.PI / 2); k.add(g.translate(X(x), Y(y), z), mat) }
+    rod(0, 1, 2.6, M.tin); rod(0.24, 0.76, r * 0.86, M.cream); rod(0.22, 0.34, r, M.cream); rod(0.66, 0.78, r, M.cream); BANDS.forEach((m, i) => rod(0.27 + i * 0.13, 0.31 + i * 0.13, r * (i % 3 ? 0.89 : 1.03), m)); for (const u of [0, 1]) { const [x, y] = F.at(F.L * u, F.A / 2, 0, 0); k.turned([[0, 0.01], [0.09, 0.01], [0.04, z], [0, z + 0.02]], x, y, M.tin) } },
+  dome(k, b, H, o) { const r = Math.min(b[2], b[3]) / 200, c = H - r * 0.86; k.turned([[0, 0.04], [r, 0.04], [r, 0.14], [r * .86, 0.15], ...many(12, i => [r * .86 * Math.cos(i / 11 * Math.PI / 2), c + r * .86 * Math.sin(i / 11 * Math.PI / 2)])], b[0] + b[2] / 2, b[1] + b[3] / 2, o.glass ?? paint(0xd8342b, 0.18)) },
+  to92(k, b, H) { const r = Math.min(b[2], b[3]) / 200, x = X(b[0] + b[2] / 2), y = Y(b[1] + b[3] / 2), s = new THREE.Shape().absarc(0, 0, r, -0.6, Math.PI + 0.6); k.add(new THREE.ExtrudeGeometry(s, { depth: H - 0.22, bevelSize: 0.015, bevelOffset: -0.015, bevelThickness: 0.015, curveSegments: 28 }).translate(x, y, 0.2), M.chip); for (const u of [-1, 0, 1]) k.add(new THREE.BoxGeometry(0.05, 0.05, 0.24).translate(x + u * r * 0.6, y, 0.12), M.tin) },
+  disc(k, b, H) { const v = b[3] > b[2], F = frame(b, v ? 'b' : 'r'), g = new THREE.SphereGeometry(1, 36, 20).scale(F.L / 200, Math.min(F.A, F.L * 0.4) / 200, (H - 0.12) / 2); if (v) g.rotateZ(Math.PI / 2); k.add(g.translate(X(b[0] + b[2] / 2), Y(b[1] + b[3] / 2), H / 2 + 0.06), AMBER); for (const u of [0.25, 0.75]) { const [x, y] = F.at(F.L * u, F.A / 2, 0, 0); k.turned([[0, 0.01], [0.07, 0.01], [0.03, 0.12], [0.03, H * 0.4], [0, H * 0.4]], x, y, M.tin) } },
+  toggle(k, b, H) { const F = frame(b, b[3] > b[2] ? 'b' : 'r'); bx(k, b, 0.02, H * 0.6, M.metal, 4); bx(k, F.at(F.L * 0.2, F.A * 0.3, F.L * 0.6, F.A * 0.4), H * 0.58, H * 0.61, M.hole, 2); bx(k, F.at(F.L * 0.24, F.A * 0.32, F.L * 0.22, F.A * 0.36), H * 0.5, H, M.black, 3) },
+  cell(k, b, H, o) { const v = b[3] > b[2], F = frame(b, v ? 'b' : 'r'), r = F.A / 200 * 0.86, z = r + 0.1, rod = (a, e, q, mat) => { const g = new THREE.CylinderGeometry(q, q, (e - a) * F.L / 100, 48), [x, y] = F.at(F.L * (a + e) / 2, F.A / 2, 0, 0); if (!v) g.rotateZ(Math.PI / 2); k.add(g.translate(X(x), Y(y), z), mat) }; bx(k, b, 0.02, 0.2 + r * 0.7, M.black, 6); rod(0.05, 0.66, r, M.chip); rod(0.66, 0.92, r, paint(0xc77a35, 0.35, 0.6)); rod(0.92, 0.96, r * 0.35, M.metal); mark(k, F.at(F.L * 0.1, F.A * 0.25, F.L * 0.5, F.A * 0.5), z + r, o.text ?? '+ -') },
+  speaker(k, b, H) { const r = Math.min(b[2], b[3]) / 200; k.turned([[0, 0.03], [r, 0.03], [r, H - 0.05], [r * .95, H], [r * .24, H], [r * .22, H * 0.5], [0, H * 0.5]], b[0] + b[2] / 2, b[1] + b[3] / 2, M.black) },
   battery(k, b, H) { const r = Math.min(b[2], b[3]) / 200, x = b[0] + b[2] / 2, y = b[1] + b[3] / 2; bx(k, b, 0.02, H * 0.4, M.black, 8); k.turned([[0, 0.05], [r * .9, 0.05], [r * .93, H - 0.05], [r * .88, H], [0, H]], x, y, M.metal) },
 }
-const THROUGH = { pins: 1, jumper: 1, joints: 1, socket: 1, terminal: 1, usba: 1, lan: 1, trimmer: 1, tower: 1 }
-const pinsUnder = (look, b, o) => !THROUGH[look] ? undefined : look === 'jumper' ? grid(b, { n: 2, rows: 1 }) : look === 'terminal' ? (F => many(o.n, i => F.at(F.L * 0.4, F.A * (i + .5) / o.n, 0, 0).slice(0, 2)))(frame(b, o.dir)) : look === 'tower' ? many(15, i => [b[0] + b[2] * (i + .5) / 15, b[1] + (i % 2 ? b[3] - 4 : b[3] * 0.62 + 4)]) : look === 'usba' || look === 'lan' ? spots(b, 2, 3).slice(0, 5) : look === 'trimmer' ? spots(b, 3, 1) : grid(b, o)
+const THROUGH = { pins: 1, jumper: 1, joints: 1, socket: 1, terminal: 1, usba: 1, lan: 1, trimmer: 1, tower: 1, axial: 1, disc: 1, dome: 1, to92: 1, toggle: 1, cell: 1, speaker: 1 }
+const pinsUnder = (look, b, o) => !THROUGH[look] ? undefined : look === 'jumper' ? grid(b, { n: 2, rows: 1 }) : look === 'terminal' ? (F => many(o.n, i => F.at(F.L * 0.4, F.A * (i + .5) / o.n, 0, 0).slice(0, 2)))(frame(b, o.dir)) : look === 'tower' ? many(15, i => [b[0] + b[2] * (i + .5) / 15, b[1] + (i % 2 ? b[3] - 4 : b[3] * 0.62 + 4)]) : look === 'usba' || look === 'lan' ? spots(b, 2, 3).slice(0, 5) : look === 'trimmer' || look === 'toggle' || look === 'to92' ? spots(b, 3, 1) : look === 'axial' || look === 'cell' ? (F => [F.at(0, F.A / 2, 0, 0).slice(0, 2), F.at(F.L, F.A / 2, 0, 0).slice(0, 2)])(frame(b, b[3] > b[2] ? 'b' : 'r')) : ['disc', 'dome', 'speaker'].includes(look) ? spots(b, b[3] > b[2] ? 1 : 2, b[3] > b[2] ? 2 : 1) : grid(b, o)
 
 /* ---------- drawing the flat board ---------- */
 const hsl = c => '#' + c.getHexString(), colours = hex => { const c = new THREE.Color(hex), o = c.getHSL({}), s = l => hsl(new THREE.Color().setHSL(o.h, Math.min(1, o.s * (l < o.l ? 1.1 : 0.85)), l)); return { MASK: hsl(c), GAP: s(o.l * 0.55), LINE: s(Math.min(0.62, o.l * 1.35 + 0.05)), SILK: '#eef4f1' } }
 const speckle = (g, w, h) => { for (let i = 0; i < 20000; i++) { g.fillStyle = i % 2 ? '#ffffff08' : '#0000000b'; g.fillRect(Math.random() * w, Math.random() * h, 2.2, 2.2) } }
-const route = ([x0, y0], [x1, y1]) => { const dx = x1 - x0, dy = y1 - y0, d = Math.min(Math.abs(dx), Math.abs(dy)), sx = Math.sign(dx), sy = Math.sign(dy), a = Math.abs(dx) > Math.abs(dy) ? [x0 + sx * (Math.abs(dx) - d) / 2, y0] : [x0, y0 + sy * (Math.abs(dy) - d) / 2]; return `M${x0} ${y0}L${a[0]} ${a[1]}L${a[0] + sx * d} ${a[1] + sy * d}L${x1} ${y1}` }
 const lay = (g, C, list, w) => { for (const [c, k] of [[C.GAP, w + 7], [C.LINE, w]]) { g.strokeStyle = c; g.lineWidth = k; list.forEach(d => g.stroke(new Path2D(d))) } }
 const ring = (g, C, x, y, r, col = '#d5d8d6') => { for (const [c, q] of [[C.GAP, r + 5], [col, r], ['#0d1512', r * .5]]) { g.fillStyle = c; g.beginPath(); g.arc(x, y, q, 0, 7); g.fill() } }
 const say = (g, t, x, y, size, turn = 0, col = '#eef4f1') => { g.save(); g.translate(x, y); label(t, size, col, turn)(g, 0, 0); g.restore() }
 
-// A library board: everything is given in millimetres.
+// Any board, library or upload. Library boards are in millimetres, uploads in plan pixels (scale 1).
 export function drawnBoard(def) {
   const s = def.scale, mm = b => b.map(v => v * s), [bw, bh] = mm(def.size), over = def.over ?? [0, 0, 0, 0]
   setPlan(bw, bh, bw / 2 + (over[2] - over[0]) * s / 2, bh / 2 + (over[3] - over[1]) * s / 2)
   const parts = def.parts.map(p => { const boxes = p.boxes.map(mm), H = Math.max(0.03, p.tall * s / 100), o = { ...p.draw, body: p.draw.body && paint(p.draw.body) }; return { ...p, boxes, top: H, joints: pinsUnder(p.look, boxes[0], o), at: p.pin ?? [.5, .5], apart: p.lift ?? 1 + H * 0.9, draw(k) { boxes.forEach(b => LOOKS[p.look](k, b, H, o)) } } })
-  const r = (def.corner ?? 1) * s / 100, x0 = X(0), x1 = X(bw), y0 = Y(bh), y1 = Y(0), Q = Math.PI / 2, shape = new THREE.Shape().moveTo(x0 + r, y0).lineTo(x1 - r, y0).absarc(x1 - r, y0 + r, r, -Q, 0).lineTo(x1, y1 - r).absarc(x1 - r, y1 - r, r, 0, Q).lineTo(x0 + r, y1).absarc(x0 + r, y1 - r, r, Q, 2 * Q).lineTo(x0, y0 + r).absarc(x0 + r, y0 + r, r, 2 * Q, 3 * Q), holes = def.holes.map(mm)
+  const r = (def.corner ?? 1) * s / 100, x0 = X(0), x1 = X(bw), y0 = Y(bh), y1 = Y(0), Q = Math.PI / 2, shape = def.shape ?? new THREE.Shape().moveTo(x0 + r, y0).lineTo(x1 - r, y0).absarc(x1 - r, y0 + r, r, -Q, 0).lineTo(x1, y1 - r).absarc(x1 - r, y1 - r, r, 0, Q).lineTo(x0 + r, y1).absarc(x0 + r, y1 - r, r, Q, 2 * Q).lineTo(x0, y0 + r).absarc(x0 + r, y0 + r, r, 2 * Q, 3 * Q), holes = def.holes.map(mm)
   for (const [x, y] of holes) shape.holes.push(new THREE.Path().absarc(X(x), Y(y), def.drill * s / 200, 0, 7, true))
-  const C = colours(def.mask), by = new Map(parts.map(p => [p.id, p])), mid = b => [b[0] + b[2] / 2, b[1] + b[3] / 2], small = p => ['cap', 'res', 'led'].includes(p.look), hubs = parts.filter(p => !small(p) && p.top > 0.04).flatMap(p => p.boxes.map(mid))
+  const C = colours(def.mask), by = new Map(parts.map(p => [p.id, p])), mid = b => [b[0] + b[2] / 2, b[1] + b[3] / 2], small = p => ['cap', 'res', 'led'].includes(p.look), holed = ['axial', 'disc', 'dome', 'to92', 'toggle', 'cell', 'speaker'], hubs = parts.filter(p => !small(p) && p.top > 0.04).flatMap(p => p.boxes.map(mid))
   const buses = (def.buses ?? []).flatMap(([ax, ay, adx, ady, bx, by, bdx, bdy, n]) => many(n, i => route(mm([ax + adx * i, ay + ady * i]), mm([bx + bdx * i, by + bdy * i]))))
-  const wide = def.flow.filter(([a, b]) => by.has(a) && by.has(b)).map(([a, b]) => route(mid(by.get(a).boxes[0]), mid(by.get(b).boxes[0]))), stubs = [], vias = []
+  const wide = (def.wires?.length ? def.wires : def.flow).filter(([a, b]) => by.has(a) && by.has(b)).map(([a, b]) => route(mid(by.get(a).boxes[0]), mid(by.get(b).boxes[0]))), stubs = [], vias = []
   for (const p of parts.filter(small)) p.boxes.forEach((b, i) => { const v = b[3] > b[2], m = mid(b), near = [...hubs].sort((a, c) => Math.hypot(a[0] - m[0], a[1] - m[1]) - Math.hypot(c[0] - m[0], c[1] - m[1])); stubs.push(route(v ? [m[0], b[1]] : [b[0], m[1]], near[0])); const e = v ? [m[0], b[1] + b[3] + 22] : [b[0] + b[2] + 22, m[1]]; if (i % 2 === 0) { stubs.push(route(v ? [m[0], b[1] + b[3]] : [b[0] + b[2], m[1]], e)); vias.push(e) } })
   const flat = (g, back) => { g.fillStyle = C.MASK; g.fillRect(0, 0, bw, bh); lay(g, C, wide, 13); lay(g, C, buses, 4.5); if (!back) lay(g, C, stubs, 4); vias.forEach(([x, y]) => ring(g, C, x, y, 6, C.LINE)); holes.forEach(([x, y]) => { g.fillStyle = def.holeRing ?? '#d5d8d6'; g.beginPath(); g.arc(x, y, def.drill * s * 0.95, 0, 7); g.fill() }) }
   const front = canvasOf(bw, bh, 2.4, g => {
-    flat(g); for (const p of parts) for (const b of p.boxes) { if (p.top <= 0.04) continue; const v = b[3] > b[2]; g.fillStyle = '#ccd0ce'; if (small(p) || p.look === 'diode') { const e = .3; v ? (g.fillRect(b[0], b[1], b[2], b[3] * e), g.fillRect(b[0], b[1] + b[3] * (1 - e), b[2], b[3] * e)) : (g.fillRect(b[0], b[1], b[2] * e, b[3]), g.fillRect(b[0] + b[2] * (1 - e), b[1], b[2] * e, b[3])) } else if (['quad', 'dual', 'tab', 'sot', 'crystal', 'coil', 'can', 'button'].includes(p.look)) { g.strokeStyle = C.SILK; g.lineWidth = 3; g.strokeRect(b[0] - 7, b[1] - 7, b[2] + 14, b[3] + 14); g.fillStyle = C.GAP; g.fillRect(...b); g.setLineDash([7, 7]); g.lineWidth = 12; g.strokeStyle = '#ccd0ce'; g.strokeRect(b[0] + 5, b[1] + 5, b[2] - 10, b[3] - 10); g.setLineDash([]) } }
+    flat(g); for (const p of parts) for (const b of p.boxes) { if (p.top <= 0.04 || holed.includes(p.look)) continue; const v = b[3] > b[2]; g.fillStyle = '#ccd0ce'; if (small(p) || p.look === 'diode') { const e = .3; v ? (g.fillRect(b[0], b[1], b[2], b[3] * e), g.fillRect(b[0], b[1] + b[3] * (1 - e), b[2], b[3] * e)) : (g.fillRect(b[0], b[1], b[2] * e, b[3]), g.fillRect(b[0] + b[2] * (1 - e), b[1], b[2] * e, b[3])) } else if (['quad', 'dual', 'tab', 'sot', 'crystal', 'coil', 'can', 'button'].includes(p.look)) { g.strokeStyle = C.SILK; g.lineWidth = 3; g.strokeRect(b[0] - 7, b[1] - 7, b[2] + 14, b[3] + 14); g.fillStyle = C.GAP; g.fillRect(...b); g.setLineDash([7, 7]); g.lineWidth = 12; g.strokeStyle = '#ccd0ce'; g.strokeRect(b[0] + 5, b[1] + 5, b[2] - 10, b[3] - 10); g.setLineDash([]) } }
     parts.forEach(p => p.joints?.forEach(([x, y]) => ring(g, C, x, y, 11)))
     for (const [t, x, y, size, turn = 0] of def.silk) say(g, t, x * s, y * s, size * s, turn * Math.PI / 180); for (const [list, x, y, dx, dy, size, turn] of def.rows ?? []) list.split(' ').forEach((t, i) => say(g, t, (x + dx * i) * s, (y + dy * i) * s, size * s, turn * Math.PI / 180))
     speckle(g, bw, bh)
@@ -91,37 +100,57 @@ export function drawnBoard(def) {
   return { ...def, parts, shape, holes: def.posts ? def.posts.map(mm) : holes, screws: !def.posts, front, rear, oneSided: !parts.some(p => p.joints), edge: new THREE.Color(C.GAP).getHex() }
 }
 
-/* ---------- an uploaded photo, redrawn ---------- */
-const lum = (r, g, b) => 0.3 * r + 0.59 * g + 0.11 * b, mix = (a, b, t) => a + (b - a) * t, step = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) }
+/* ---------- an upload, rebuilt as a board of its own: the photo only gives positions, colours and the outline ---------- */
+const lum = (r, g, b) => 0.3 * r + 0.59 * g + 0.11 * b, PURPLE = '#35246b'
+// Sizes and centres that nearly agree are made equal, so rows come out as straight as on the real board.
+function level(parts, at, most) { const list = [...parts].sort((a, b) => at.get(a) - at.get(b)); for (let i = 0; i < list.length;) { let j = i + 1; while (j < list.length && at.get(list[j]) - at.get(list[j - 1]) < most(list[j]) && at.get(list[j]) - at.get(list[i]) < most(list[j]) * 2) j++; const run = list.slice(i, j), v = run.reduce((s, p) => s + at.get(p), 0) / run.length; run.forEach(p => at.set(p, v)); i = j } return at }
+function straighten(parts) {
+  const tiny = parts.filter(p => Math.min(p.b[2], p.b[3]) < 60), all = f => new Map(tiny.map(p => [p, f(p)])), least = p => Math.min(p.b[2], p.b[3]), cx = level(tiny, all(p => p.b[0] + p.b[2] / 2), p => least(p) * 0.22), cy = level(tiny, all(p => p.b[1] + p.b[3] / 2), p => least(p) * 0.22)
+  const long = level(tiny, all(p => Math.max(p.b[2], p.b[3])), p => least(p) * 0.2), wide = level(tiny, all(least), p => least(p) * 0.2)
+  for (const p of tiny) { const v = p.b[3] > p.b[2], w = v ? wide.get(p) : long.get(p), h = v ? long.get(p) : wide.get(p); p.b = [cx.get(p) - w / 2, cy.get(p) - h / 2, w, h] }
+}
+// Bundles of fine tracks between each bigger part and its two nearest neighbours
+function bundles(parts) {
+  const big = parts.filter(p => Math.min(p.boxes[0][2], p.boxes[0][3]) > 42 && !['can', 'coil', 'fins', 'battery', 'cell'].includes(p.look)), done = new Set(), out = [], mid = ([x, y, w, h]) => [x + w / 2, y + h / 2]
+  for (const p of big) { const [px, py] = mid(p.boxes[0]), near = q => { const [x, y] = mid(q.boxes[0]); return Math.hypot(x - px, y - py) }
+    for (const q of big.filter(q => q !== p).sort((a, b) => near(a) - near(b)).slice(0, 2)) { const key = [p.id, q.id].sort().join(); if (done.has(key)) continue; done.add(key)
+      const A = p.boxes[0], B = q.boxes[0], [qx, qy] = mid(B), flat = Math.abs(qx - px) > Math.abs(qy - py), room = Math.min(...[A, B].map(b => b[flat ? 3 : 2])), n = clamp(Math.round(room / 16), 2, 9), gap = Math.min(12, room / (n + 1)), end = (b, m, s) => flat ? [s > 0 ? b[0] + b[2] - 4 : b[0] + 4, m[1] - gap * (n - 1) / 2] : [m[0] - gap * (n - 1) / 2, s > 0 ? b[1] + b[3] - 4 : b[1] + 4], s = flat ? Math.sign(qx - px) : Math.sign(qy - py)
+      out.push([...end(A, [px, py], s), ...(flat ? [0, gap] : [gap, 0]), ...end(B, [qx, qy], -s), ...(flat ? [0, gap] : [gap, 0]), n]) } }
+  return out
+}
+// In a drawing, symbols have no real size, so each becomes a real part of a sensible size, standing where it was drawn.
+const REAL = { axial: [128, 36], disc: [58, 26], can: [70, 70], dome: [56, 56], to92: [60, 60], diode: [92, 38], coil: [84, 84], crystal: [92, 40], button: [64, 64], toggle: [96, 46], cell: [190, 88], battery: [110, 110], speaker: [120, 120], trimmer: [104, 46], pads: [46, 46], led: [56, 56] }, LEGGED = { res: 'axial', cap: 'disc', led: 'dome', sot: 'to92', tab: 'to92', quad: 'dual' }
+function fromDrawing(parts, w, h) {
+  const mid = p => [p.b[0] + p.b[2] / 2, p.b[1] + p.b[3] / 2], gaps = parts.map(p => Math.min(...parts.filter(q => q !== p).map(q => Math.hypot(mid(p)[0] - mid(q)[0], mid(p)[1] - mid(q)[1])))).sort((a, b) => a - b), k = clamp((gaps[Math.floor(gaps.length * 0.2)] ?? 200) / 135, 0.45, 1.25)
+  for (const p of parts) { p.look = LEGGED[p.look] ?? p.look; const [cx, cy] = mid(p), v = p.b[3] > p.b[2] * 1.15, real = REAL[p.look]?.map(n => n * k), [a, b] = real ?? [clamp(Math.max(p.b[2], p.b[3]), 70 * k, 300), clamp(Math.min(p.b[2], p.b[3]), 56 * k, 230)], [pw, ph] = v ? [b, a] : [a, b]; p.b = [clamp(cx - pw / 2, 14, w - pw - 14), clamp(cy - ph / 2, 14, h - ph - 14), pw, ph] }
+}
 export function photoBoard(board, img) {
-  const k = Math.min(1360 / img.naturalWidth, 1000 / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k; setPlan(w, h)
-  const GW = 260, GH = Math.round(GW * h / w), tiny = canvasOf(GW, GH, 1, g => { g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, GW, GH) }).getContext('2d').getImageData(0, 0, GW, GH).data, px = (x, y) => { const i = (clamp(y | 0, 0, GH - 1) * GW + clamp(x | 0, 0, GW - 1)) * 4; return [tiny[i], tiny[i + 1], tiny[i + 2]] }
-  const taken = new Uint8Array(GW * GH); for (const { box: [x, y, bw, bh] } of board.parts) for (let j = Math.floor(y * GH) - 1; j <= (y + bh) * GH + 1; j++) for (let i = Math.floor(x * GW) - 1; i <= (x + bw) * GW + 1; i++) if (i >= 0 && j >= 0 && i < GW && j < GH) taken[j * GW + i] = 1
-  const free = many(GW * GH, i => i).filter(i => !taken[i] && Math.min(tiny[i * 4], tiny[i * 4 + 1], tiny[i * 4 + 2]) < 185), middle = c => { const v = free.map(i => tiny[i * 4 + c]).sort((a, b) => a - b); return v[v.length >> 1] ?? [30, 110, 70][c] }, base = [0, 1, 2].map(middle), Lb = lum(...base)
-  // the board's own colour, made a little cleaner than the photo has it
-  const o = new THREE.Color(`rgb(${base})`).getHSL({}), C = colours(new THREE.Color().setHSL(o.h, o.s < 0.12 ? o.s : clamp(o.s * 1.15, 0.45, 0.9), clamp(o.l, 0.035, 0.6)).getHex()), rgb = c => { const n = parseInt(c.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255] }, [mask, gap, line, silk] = [C.MASK, C.GAP, C.LINE, '#dfe5e1'].map(rgb)
-  const { shape, inside } = outline(px, taken, GW, GH, w, h, Lb)
-  const parts = board.parts.map(p => {
-    const b = [p.box[0] * w, p.box[1] * h, p.box[2] * w, p.box[3] * h], [x, y, bw, bh] = b, least = Math.min(bw, bh), c = [0, 0, 0]; let n = 0
-    for (let i = 0; i < 25; i++) { const q = px((x + bw * (0.3 + 0.1 * (i % 5))) / w * GW, (y + bh * (0.3 + 0.1 * Math.floor(i / 5))) / h * GH); q.forEach((v, j) => c[j] += v); n++ } c.forEach((v, i) => c[i] = v / n)
-    const [look, opt] = guess(p, b, c, w, h), H = Math.min(KINDS[p.kind], 0.07 + least / 100 * (look === 'can' ? 1.1 : 0.55)), opts = { ...opt, text: p.marking }
-    return { ...p, name: p.name[0].toUpperCase() + p.name.slice(1), ref: p.marking.length > 14 ? p.marking.slice(0, 13) + '…' : p.marking, val: { read: 'Read from the part', guess: 'Best guess', hand: 'Marked by you' }[p.certainty], simple: told(p.simple), expert: told(p.expert), boxes: [b], top: H, at: [.5, .5], apart: 1 + H * 1.3, draw(kit) { LOOKS[look](kit, b, H, opts) } }
-  })
-  const front = canvasOf(w, h, 1.8, g => { // the real tracks, pads and printing, redrawn in a few flat colours
-    g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, w, h); const cw = g.canvas.width, d = g.getImageData(0, 0, cw, g.canvas.height), a = d.data
-    for (let i = 0; i < a.length; i += 4) { const R = a[i], G = a[i + 1], B = a[i + 2], L = lum(R, G, B), sat = Math.max(R, G, B) - Math.min(R, G, B), off = Math.hypot(R - L - (base[0] - Lb), G - L - (base[1] - Lb), B - L - (base[2] - Lb))
-      const up = step(Lb * 1.14 + 5, Lb * 1.3 + 14, L), down = 1 - step(Lb * 0.62, Lb * 0.8, L), white = step(Lb + 48, Lb + 92, L) * (1 - step(60, 110, sat)), own = step(75, 110, off) * step(50, 90, sat)
-      for (let c = 0; c < 3; c++) { let v = mix(mix(mask[c], gap[c], down), line[c], up); v = mix(v, silk[c], white); a[i + c] = mix(v, Math.round(a[i + c] / 36) * 36, own) } }
-    g.putImageData(d, 0, 0)
-    for (const p of parts) { const [x, y, bw, bh] = p.boxes[0]; g.fillStyle = C.GAP; g.fillRect(x - 3, y - 3, bw + 6, bh + 6); g.fillStyle = C.MASK; g.fillRect(x, y, bw, bh) }
-    speckle(g, w, h)
-  })
-  const holes = [[0, 0], [1, 0], [1, 1], [0, 1]].flatMap(([a, b]) => { for (const q of [60, 110, 160, 220]) { const p = [a ? w - q : q, b ? h - q : q]; if (inside(...p)) return [p] } return [] })
-  return { ...board, parts, shape, holes, front, rear: canvasOf(w, h, 0.5, g => { g.fillStyle = C.MASK; g.fillRect(0, 0, w, h) }), edge: new THREE.Color(C.GAP).getHex(), oneSided: true }
+  const drawing = board.type === 'diagram', all = board.parts.map(p => p.box), span = i => [Math.min(...all.map(b => b[i])), Math.max(...all.map(b => b[i] + b[i + 2]))], [[l, r], [t, d]] = drawing && all.length ? [span(0), span(1)] : [[0, 1], [0, 1]], pad = drawing ? 120 : 0
+  const iw = img.naturalWidth * Math.max(0.05, r - l), ih = img.naturalHeight * Math.max(0.05, d - t), k = Math.min((1360 - 2 * pad) / iw, (1000 - 2 * pad) / ih), w = Math.max(420, iw * k + 2 * pad), h = Math.max(320, ih * k + 2 * pad), place = ([x, y, bw, bh]) => [(x - l) * img.naturalWidth * k + (w - iw * k) / 2, (y - t) * img.naturalHeight * k + (h - ih * k) / 2, bw * img.naturalWidth * k, bh * img.naturalHeight * k]; setPlan(w, h)
+  const GW = 260, GH = Math.round(GW * img.naturalHeight / img.naturalWidth), tiny = canvasOf(GW, GH, 1, g => { g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, GW, GH) }).getContext('2d').getImageData(0, 0, GW, GH).data, px = (x, y) => { const i = (clamp(y | 0, 0, GH - 1) * GW + clamp(x | 0, 0, GW - 1)) * 4; return [tiny[i], tiny[i + 1], tiny[i + 2]] }
+  const parts = board.parts.map(p => { const c = [0, 0, 0], [x, y, bw, bh] = p.box; many(25, i => px((x + bw * (0.3 + 0.1 * (i % 5))) * GW, (y + bh * (0.3 + 0.1 * Math.floor(i / 5))) * GH).forEach((v, j) => c[j] += v / 25)); const b = place(p.box), [look, draw] = guess(p, b, drawing ? [40, 42, 46] : c, w, h); return { ...p, b, look, draw } })
+  let mask = PURPLE, shape, inside = () => true
+  if (drawing) fromDrawing(parts, w, h)
+  else {
+    const taken = new Uint8Array(GW * GH); for (const { box: [x, y, bw, bh] } of board.parts) for (let j = Math.max(0, Math.floor(y * GH) - 1); j <= Math.min(GH - 1, (y + bh) * GH + 1); j++) for (let i = Math.max(0, Math.floor(x * GW) - 1); i <= Math.min(GW - 1, (x + bw) * GW + 1); i++) taken[j * GW + i] = 1
+    const free = many(GW * GH, i => i).filter(i => !taken[i] && Math.min(tiny[i * 4], tiny[i * 4 + 1], tiny[i * 4 + 2]) < 185), base = [0, 1, 2].map(c => { const v = free.map(i => tiny[i * 4 + c]).sort((a, b) => a - b); return v[v.length >> 1] ?? [30, 110, 70][c] })
+    // the board's own colour, a little cleaner than the photo has it
+    const o = new THREE.Color(`rgb(${base})`).getHSL({}); mask = hsl(new THREE.Color().setHSL(o.h, o.s < 0.12 ? o.s : clamp(o.s * 1.15, 0.45, 0.85), clamp(o.l * 0.8, 0.02, 0.17)));
+    ({ shape, inside } = outline(px, taken, GW, GH, w, h, lum(...base))); straighten(parts)
+  }
+  const done = parts.map(({ b, draw, ...p }) => { const least = Math.min(b[2], b[3]), long = Math.max(b[2], b[3]), most = drawing ? 1 : KINDS[p.kind], tall = { can: least * 1.05, dome: least * 1.15, to92: least * 1.1, disc: long * 0.9, axial: 34, cell: b[3] > b[2] ? b[2] : b[3], pads: 3, pins: clamp(least, 40, 90) }[p.look] ?? clamp(7 + least * 0.5, 8, most * 100)
+    return { ...p, name: p.name[0].toUpperCase() + p.name.slice(1), ref: p.marking.length > 14 ? p.marking.slice(0, 13) + '…' : p.marking, val: { read: 'Read from the picture', guess: 'Best guess', hand: 'Marked by you' }[p.certainty], simple: told(p.simple), expert: told(p.expert), boxes: [b], tall, lift: 1 + tall / 100 * 1.1, draw: { text: p.marking, ...draw } } })
+  const clear = ([x, y, bw, bh]) => !done.some(({ boxes: [[a, c, e, f]] }) => x < a + e + 4 && a < x + bw + 4 && y < c + f + 4 && c < y + bh + 4)
+  const holes = drawing ? [[34, 34], [w - 34, 34], [w - 34, h - 34], [34, h - 34]].filter(([x, y]) => clear([x - 24, y - 24, 48, 48])) : board.holes.map(place).filter(b => clear(b) && inside(b[0] + b[2] / 2, b[1] + b[3] / 2)).map(b => [b[0] + b[2] / 2, b[1] + b[3] / 2, Math.min(b[2], b[3])]), sizes = holes.map(q => q[2] ?? 36).sort((a, b) => a - b)
+  const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].flatMap(([a, b]) => { for (const q of [60, 110, 160, 220]) { const p = [a ? w - q : q, b ? h - q : q]; if (inside(...p)) return [p] } return [] })
+  const silk = (drawing ? done.filter(p => p.marking).map(p => [p.marking, p.boxes[0][0] + p.boxes[0][2] / 2, p.boxes[0][1] + p.boxes[0][3] + 24, 21]) : board.labels.map(({ text, box }) => { const b = place(box), v = b[3] > b[2] * 1.3; return [text, b[0] + b[2] / 2, b[1] + b[3] / 2, clamp(Math.min(v ? b[2] : b[3], (v ? b[3] : b[2]) / text.length / 0.6), 9, 60), v ? -90 : 0, b] }).filter(s => clear(s[5]) && inside(s[1], s[2]))).filter(s => s[1] > 0 && s[2] > 8)
+  return drawnBoard({ ...board, size: [w, h], scale: 1, corner: 22, mask, shape, parts: done, holes: holes.map(q => q.slice(0, 2)), posts: holes.length ? undefined : corners, drill: clamp(sizes[sizes.length >> 1] ?? 36, 22, 70), silk, buses: drawing ? [] : bundles(done) })
 }
 const told = w => w.does || w.here ? w : { does: 'No explanation yet. Use Edit to add one.', here: '' }
 function guess(p, b, c, w, h) { // which drawing suits this part, from its kind, name, shape and colour in the photo
-  const [x, y, bw, bh] = b, is = r => r.test(p.name), long = Math.max(bw, bh) / Math.min(bw, bh), L = lum(...c), sat = Math.max(...c) - Math.min(...c), own = paint(new THREE.Color(`rgb(${c.map(Math.round)})`).getHex()), gaps = { l: x, r: w - x - bw, t: y, b: h - y - bh }, dir = Object.keys(gaps).sort((i, j) => gaps[i] - gaps[j])[0], sock = sat > 60 || L > 120 ? { body: own } : {}
+  const [x, y, bw, bh] = b, is = r => r.test(p.name), long = Math.max(bw, bh) / Math.min(bw, bh), L = lum(...c), sat = Math.max(...c) - Math.min(...c), own = new THREE.Color(`rgb(${c.map(Math.round)})`).getHex(), gaps = { l: x, r: w - x - bw, t: y, b: h - y - bh }, dir = Object.keys(gaps).sort((i, j) => gaps[i] - gaps[j])[0], sock = sat > 60 || L > 120 ? { body: own } : {}
+  const glow = /green/i.test(p.name) ? 0x2fae4e : /blue/i.test(p.name) ? 0x2f6fe0 : /yellow|amber|orange/i.test(p.name) ? 0xe5a91f : /lamp|bulb|white/i.test(p.name) ? 0xf3ecd8 : 0xd8342b
+  if (p.look) { const n = p.pins, rows = n > 3 && Math.abs(Math.log(long / (n / 2) * 2)) < Math.abs(Math.log(long / n)) ? 2 : 1; return [p.look, { dir: p.faces || dir, glass: paint(glow, 0.18), ...(n && ['pins', 'socket', 'pads'].includes(p.look) ? { rows, n: Math.max(1, Math.round(n / rows)) } : n && p.look === 'terminal' ? { n } : n && p.look === 'dual' ? { n: clamp(Math.round(n / 2), 2, 32) } : {}), ...(p.look === 'socket' ? sock : ['block', 'terminal'].includes(p.look) ? { body: own } : {}) }] }
   switch (p.kind) {
     case 'chip': return Math.min(bw, bh) < 26 ? ['sot', { n: 6 }] : long < 1.3 ? ['quad', {}] : ['dual', {}]
     case 'module': return ['shield', {}]
@@ -154,7 +183,7 @@ function outline(px, taken, W, H, w, h, Lb) {
   const area = l => l.reduce((s, [x, y], i) => { const [a, b] = l[(i + 1) % l.length]; return s + x * b - a * y }, 0) / 2
   const thin = (l, e) => { if (l.length < 3) return l; const [a, b] = [l[0], l.at(-1)], n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; let far = 0, at = 0; l.forEach((p, i) => { const d = a[0] === b[0] && a[1] === b[1] ? Math.hypot(p[0] - a[0], p[1] - a[1]) : Math.abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / n; if (d > far) { far = d; at = i } }); return far > e ? [...thin(l.slice(0, at + 1), e).slice(0, -1), ...thin(l.slice(at), e)] : [a, b] }
   const V = l => l.map(([x, y]) => new THREE.Vector2(X(x / W * w), Y(y / H * h))), tidy = l => thin([...l, l[0]], 1.3).slice(0, -1); loops.sort((a, b) => Math.abs(area(b)) - Math.abs(area(a)))
-  const shape = new THREE.Shape(V(tidy(loops[0]))); for (const l of loops.slice(1)) if (area(l) < 0) { const xs = l.map(p => p[0]), ys = l.map(p => p[1]), a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys), size = Math.abs(area(l)), round = Math.abs((b - a) / (d - c) - 1) < 0.25 && Math.abs(size / ((b - a) * (d - c)) - Math.PI / 4) < 0.09
+  const shape = new THREE.Shape(V(tidy(loops[0]))); for (const l of loops.slice(1)) if (area(l) < 0) { const xs = l.map(p => p[0]), ys = l.map(p => p[1]), a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys), size = Math.abs(area(l)), round = Math.abs((b - a) / (d - c) - 1) < 0.25 && Math.abs(size / ((b - a) * (d - c)) - Math.PI / 4) < 0.14
     shape.holes.push(round ? new THREE.Path().absarc(X((a + b) / 2 / W * w), Y((c + d) / 2 / H * h), Math.sqrt(size / Math.PI) / W * w / 100, 0, 7, true) : new THREE.Path(V(tidy(l)))) }
   return { shape, inside: (x, y) => { const i = Math.round(x / w * W), j = Math.round(y / h * H); return many(49, n => on(i + (n % 7 - 3) * 3, j + (Math.floor(n / 7) - 3) * 3)).every(Boolean) } }
 }

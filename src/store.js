@@ -30,5 +30,5 @@ async function inBrowser(path, method, body) {
   if (method === 'DELETE') return use('readwrite', s => s.delete(id))
   if (method === 'PUT') return save(body)
   const key = getKey(); if (!key) throw Error('Add your Gemini key first. It’s free from Google AI Studio.')
-  return save(await (act === 'find' ? findParts({ key }, old.board, old.photo) : explainParts({ key }, old.board, old.photo, body.crops)))
+  return save(await (act === 'find' ? findParts({ key }, old.board, old.photo, body.pieces) : explainParts({ key }, old.board, old.photo, body.crops)))
 }

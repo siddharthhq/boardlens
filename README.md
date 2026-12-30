@@ -24,7 +24,7 @@ Every push to `main` is tested and published by GitHub Actions.
 The local version keeps boards in `data/` (deleted ones move to `data/removed/`) and reads its key from `.env.local`:
 
     GEMINI_API_KEY=your-key
-    # GEMINI_MODEL=gemini-helium   (optional: use another model)
+    # GEMINI_MODEL=...   (optional: use only this model)
 
 ## Credits
 

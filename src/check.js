@@ -1,5 +1,7 @@
 // Board data rules, shared by the page, the server and the tests. Anything from the AI or a request goes through cleanBoard.
 export const KINDS = { chip: 0.3, module: 0.5, connector: 1.3, header: 1.1, capacitor: 0.9, small: 0.14, coil: 0.6, crystal: 0.4, button: 0.5, light: 0.2, diode: 0.25, transistor: 0.35, heatsink: 1.2, battery: 0.9, other: 0.35 } // how tall each kind stands
+// every drawing the AI may choose, with the kind it belongs to
+export const LOOK_KIND = { quad: 'chip', dual: 'chip', block: 'chip', shield: 'module', sot: 'transistor', tab: 'transistor', to92: 'transistor', cap: 'capacitor', disc: 'capacitor', can: 'capacitor', res: 'small', axial: 'small', trimmer: 'small', led: 'light', dome: 'light', diode: 'diode', coil: 'coil', crystal: 'crystal', button: 'button', toggle: 'button', usb: 'connector', usba: 'connector', lan: 'connector', audio: 'connector', ribbon: 'connector', socket: 'header', pins: 'header', terminal: 'connector', pads: 'connector', fins: 'heatsink', battery: 'battery', cell: 'battery', speaker: 'other' }
 const text = (v, max) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : ''
 const words = w => ({ does: text(w?.does, 400), here: text(w?.here, 400) })
 export function cleanBox(b) { // [x, y, w, h] as fractions of the photo
@@ -8,16 +10,26 @@ export function cleanBox(b) { // [x, y, w, h] as fractions of the photo
   return w < 0.004 || h < 0.004 ? null : [x, y, w, h].map(n => +n.toFixed(4))
 }
 export const fromGemini = b => Array.isArray(b) && b.length === 4 ? [b[1], b[0], b[3] - b[1], b[2] - b[0]].map(n => n / 1000) : null // [ymin, xmin, ymax, xmax] on 0-1000
+// Close-ups sent along with the whole photo, so tiny parts can be seen: [left, top, share of the photo]
+export const PIECES = [[0, 0, 0.56], [0.44, 0, 0.56], [0, 0.44, 0.56], [0.44, 0.44, 0.56]]
+const shared = (a, b) => Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1])), size = b => b[2] * b[3]
+// Keeps the first of any boxes that cover the same part, biggest parts first.
+export function dropRepeats(parts) {
+  const kept = []; for (const p of parts) { if (p.box && !kept.some(q => { const s = shared(p.box, q.box), a = size(p.box), b = size(q.box); return s / (a + b - s) > 0.45 || s / Math.min(a, b) > 0.8 && Math.max(a, b) < Math.min(a, b) * 2 })) kept.push(p) }
+  return kept.sort((a, b) => size(b.box) - size(a.box))
+}
 export function cleanBoard(raw) {
   const seen = new Set(), parts = []
   for (const p of Array.isArray(raw?.parts) ? raw.parts.slice(0, 150) : []) {
     const box = cleanBox(p?.box), name = text(p?.name, 60); if (!box || !name) continue
     let id = /^[a-z0-9]{1,12}$/.test(p.id) && !seen.has(p.id) ? p.id : ''; for (let n = 1; !id; n++) if (!seen.has('p' + n)) id = 'p' + n
-    seen.add(id); parts.push({ id, name, kind: Object.hasOwn(KINDS, p.kind) ? p.kind : 'other', box, marking: text(p.marking, 60), certainty: ['read', 'guess', 'hand'].includes(p.certainty) ? p.certainty : 'guess', simple: words(p.simple), expert: words(p.expert), died: text(p.died, 300) })
+    const kind = Object.hasOwn(KINDS, p.kind) ? p.kind : LOOK_KIND[p.look] ?? 'other'
+    seen.add(id); parts.push({ id, name, kind, look: Object.hasOwn(LOOK_KIND, p.look) && LOOK_KIND[p.look] === kind ? p.look : '', faces: ['l', 'r', 't', 'b'].includes(p.faces) ? p.faces : '', pins: Number.isInteger(p.pins) && p.pins > 0 && p.pins <= 100 ? p.pins : 0, box, marking: text(p.marking, 60), certainty: ['read', 'guess', 'hand'].includes(p.certainty) ? p.certainty : 'guess', simple: words(p.simple), expert: words(p.expert), died: text(p.died, 300) })
   }
   const list = v => Array.isArray(v) ? v.slice(0, 80) : []
-  return { name: text(raw?.name, 60) || 'My board', summary: text(raw?.summary, 200), parts,
-    flow: list(raw?.flow).filter(e => Array.isArray(e) && e[0] !== e[1] && seen.has(e[0]) && seen.has(e[1])).map(e => [e[0], e[1]]), flowNote: text(raw?.flowNote, 200),
+  const pairs = v => list(v).filter(e => Array.isArray(e) && e[0] !== e[1] && seen.has(e[0]) && seen.has(e[1])).map(e => [e[0], e[1]])
+  return { type: raw?.type === 'diagram' ? 'diagram' : 'board', name: text(raw?.name, 60) || 'My board', summary: text(raw?.summary, 200), parts,
+    holes: list(raw?.holes).map(cleanBox).filter(Boolean).slice(0, 12), labels: list(raw?.labels).map(l => ({ text: text(l?.text, 24), box: cleanBox(l?.box) })).filter(l => l.text && l.box).slice(0, 40), wires: pairs(raw?.wires), flow: pairs(raw?.flow), flowNote: text(raw?.flowNote, 200),
     tour: list(raw?.tour).filter(s => Array.isArray(s) && seen.has(s[0]) && text(s[1], 1)).slice(0, 8).map(s => [s[0], text(s[1], 200)]) }
 }
 

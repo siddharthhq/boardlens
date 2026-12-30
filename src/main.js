@@ -14,7 +14,7 @@ try {
     } else {
       const board = await getBoard(id), img = new Image(); img.src = await photoOf(id); await img.decode()
       def = (await import('./drawn.js')).photoBoard(board, img)
-      $('credit').append(el('a', { href: `?board=${id}&edit` }, 'Edit parts')); if (!board.parts.length) location.replace(`?board=${id}&edit`)
+      $('credit').append(board.type === 'diagram' ? 'Built from your drawing. ' : 'Built from your photo. Tracks are simplified. ', el('a', { href: `?board=${id}&edit` }, 'Edit parts')); if (!board.parts.length) location.replace(`?board=${id}&edit`)
     }
     document.title = `${def.name} · BoardLens`; $('board-name').textContent = def.name; document.body.classList.add('exploring'); explore(def)
   } else if (id && !Object.hasOwn(LIBRARY, id)) await edit(id)
