@@ -52,9 +52,7 @@ const build = {
   icsp: pins(1446, 470, 2, 3), icsp1: pins(482, 126, 3, 2),
   jp2: { boxes: [[532, 230, 102, 104]], top: 0.05, joints: [[557, 257], [608, 257], [557, 306], [608, 306]], draw(k) { for (const [x, y] of this.joints) k.add(new THREE.TorusGeometry(0.125, 0.035, 10, 28).translate(X(x), Y(y), 0.02), M.tin) } },
 }
-// how far each part rises in Explode; parts hidden behind tall ones rise past them
-const apart = { usb: 1.3, jack: 1.3, btn: 4, u1: 2.9, mcu: 3.6, sock: 1.7, ioh: 3.2, iol: 3.2, pow: 2.6, ad: 2.6, pc: 2.4, y1: 2.2, u3: 2, jp2: 0, en: 0 }
-const parts = data.parts.map(p => ({ ...p, ...build[p.id], apart: apart[p.id], at: p.id === 'sock' ? [.5, .8] : [.5, .5] }))
+const parts = data.parts.map(p => ({ ...p, ...build[p.id], at: p.id === 'sock' ? [.5, .8] : [.5, .5] }))
 
 /* ---------- board ---------- */
 const outline = [[197, 43], [1498, 43], [1498, 292], [1555, 348], [1555, 1002], [1528, 1030], [1528, 1095], [198, 1093]], holes = [[496, 89], [1514, 393], [1514, 950], [472, 1049]]

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { CX, CY, X, Y, T, canvasOf, texture, std, M, Kit, planar, rounded, route } from './kit.js'
+import { PW, PH, CX, CY, X, Y, T, canvasOf, texture, std, M, Kit, planar, rounded, route } from './kit.js'
 import { $, el, still, level, onLevel } from './ui.js'
 
 const springs = [] // everything that moves is a spring, so any motion can be interrupted mid-way
@@ -29,32 +29,37 @@ export function explore(def) {
   const key = spot(-13, 21, -7, 0.52, 0xfff6ec), beam = spot(6, 22, 5, 0.12, 0xffffff)
 
   const lift = new THREE.Group(), board = new THREE.Group(); scene.add(lift); lift.add(board); board.rotation.x = -Math.PI / 2
+  const base = new THREE.Group(), screws = new THREE.Group(), posts = new THREE.Group(); board.add(base); base.add(screws); scene.add(posts) // the bare board, which steps back in Explode
   const { parts, shape, holes } = def
-  const core = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: T, bevelEnabled: false, curveSegments: 40 }), std({ color: def.edge, roughness: 0.6 })); core.position.z = -T; core.castShadow = core.receiveShadow = true; board.add(core)
-  const skin = (src, z, side) => { const map = texture(src); renderer.initTexture(map); const g = planar(new THREE.ShapeGeometry(shape, 40)); const m = new THREE.Mesh(g, std({ map, bumpMap: map, bumpScale: 1.5, roughness: 0.46, side })); m.position.z = z; m.receiveShadow = true; board.add(m); return m }
-  skin(def.front, 0.004, THREE.FrontSide); const back = skin(def.rear, -T - 0.004, THREE.BackSide)
+  const core = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: T, bevelEnabled: false, curveSegments: 40 }), std({ color: def.edge, roughness: 0.6, transparent: true })); core.position.z = -T; core.castShadow = core.receiveShadow = true; core.renderOrder = -3; base.add(core)
+  const skin = (src, z, side) => { const map = texture(src); renderer.initTexture(map); const g = planar(new THREE.ShapeGeometry(shape, 40)); const m = new THREE.Mesh(g, std({ map, bumpMap: map, bumpScale: 1.5, roughness: 0.46, side, transparent: true })); m.position.z = z; m.receiveShadow = true; m.renderOrder = -2; base.add(m); return m }
+  const skins = [skin(def.front, 0.004, THREE.FrontSide), skin(def.rear, -T - 0.004, THREE.BackSide)], back = skins[1]
+  const haze = (() => { // the same board out of focus: averaged with shifted copies of itself, since Safari's canvas has no blur
+    const m = 90, w = PW + 2 * m, h = PH + 2 * m; let soft = canvasOf(w, h, 0.4, g => { g.translate(m, m); g.beginPath(); shape.getPoints(40).forEach(({ x, y }) => g.lineTo(x * 100 + CX, CY - y * 100)); g.clip(); g.drawImage(def.front, 0, 0, PW, PH) })
+    for (const [dx, dy] of [[1, 0], [0, 1], [1, 0], [0, 1]]) for (const d of [2.5, 5, 10, 20]) { const was = soft; soft = canvasOf(w, h, 0.4, g => { g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.5; for (const s of [-d / 2, d / 2]) g.drawImage(was, dx * s, dy * s, w, h) }) }
+    const o = new THREE.Mesh(new THREE.PlaneGeometry(w / 100, h / 100), std({ map: texture(soft), roughness: 0.9, transparent: true, opacity: 0, depthWrite: false })); o.material.color.setScalar(0.45); o.position.set(X(PW / 2), Y(PH / 2), 0.012); o.renderOrder = -1; base.add(o); return o
+  })()
 
   // the bench: a printed rubber work mat, with brass standoffs the board rests on
   const BENCH = -1.25, mat = texture(canvasOf(512, 512, 2, g => { g.fillStyle = '#4a5157'; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 26000; i++) { g.fillStyle = i % 2 ? '#ffffff0b' : '#00000014'; g.fillRect(Math.random() * 512, Math.random() * 512, 1.6, 1.6) } g.fillStyle = '#ffffff12'; for (let i = 0; i < 4; i++) { g.fillRect(i * 128, 0, 1.2, 512); g.fillRect(0, i * 128, 512, 1.2) } g.fillStyle = '#ffffff20'; g.fillRect(0, 0, 2, 512); g.fillRect(0, 0, 512, 2) })); mat.wrapS = mat.wrapT = THREE.RepeatWrapping; mat.repeat.set(20, 20)
   const bench = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), std({ map: mat, roughness: 0.85 })); bench.rotation.x = -Math.PI / 2; bench.rotation.z = 0.12; bench.position.y = BENCH; bench.receiveShadow = true; scene.add(bench)
   for (const [x, y] of holes) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, -T - BENCH, 6), M.gold); post.castShadow = true; post.position.set(X(x), (BENCH - T) / 2, -Y(y)); scene.add(post)
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, -T - BENCH, 6), M.gold); post.castShadow = true; post.position.set(X(x), (BENCH - T) / 2, -Y(y)); posts.add(post)
     if (!def.screws) continue
-    const k = new Kit(); k.turned([[0, 0.06], [0.14, 0.06], [0.15, 0.17], [0.3, 0.16], [0.38, 0.1], [0.41, 0.01], [0, 0.01]].reverse(), x, y, M.metal); board.add(k.build())
+    const k = new Kit(); k.turned([[0, 0.06], [0.14, 0.06], [0.15, 0.17], [0.3, 0.16], [0.38, 0.1], [0.41, 0.01], [0, 0.01]].reverse(), x, y, M.metal); screws.add(k.build())
   }
 
   /* ---------- parts ---------- */
   const hits = [], unit = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5), solder = new Kit(), taken = new Set()
   const haloMap = texture(canvasOf(128, 128, 1, g => { const f = g.createRadialGradient(64, 64, 0, 64, 64, 64); f.addColorStop(0, '#fff'); f.addColorStop(.22, '#ffffff66'); f.addColorStop(1, '#fff0'); g.fillStyle = f; g.fillRect(0, 0, 128, 128) }))
   for (const [i, p] of parts.entries()) {
-    const k = new Kit(); p.draw(k); p.group3 = k.build(); board.add(p.group3)
+    const k = new Kit(); p.draw(k); p.group3 = k.build(p.boxes); p.units = p.group3.children.slice(); board.add(p.group3); p.out = new Spring(0, 7.5, 0.82)
     const [x, y, w, h] = p.boxes[0]; p.cx = x + w / 2; p.cy = y + h / 2; p.size = Math.max(w, h) / 100
     p.wait = Math.hypot(p.cx - CX, p.cy - CY) / 1000 * 260; p.up = new Spring(still ? 0 : 4 + p.wait / 45, 16, 0.74) // parts drop into place on load
-    p.apart ??= 1.3
-    if (p.led) { p.lamp = new THREE.Color(p.led); p.shine = new Spring(def.alwaysOn?.includes(p.id) ? 1 : 0, 22); p.bulb = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.2, 0.05), new THREE.MeshBasicMaterial({ toneMapped: false })); p.halo = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshBasicMaterial({ map: haloMap, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); p.bulb.position.set(X(p.cx), Y(p.cy), 0.18); p.halo.position.set(X(p.cx), Y(p.cy), 0.27); p.group3.add(p.bulb, p.halo) }
+    if (p.led) { p.lamp = new THREE.Color(p.led); p.shine = new Spring(def.alwaysOn?.includes(p.id) ? 1 : 0, 22); p.bulb = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.2, 0.05), new THREE.MeshBasicMaterial({ toneMapped: false })); p.halo = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshBasicMaterial({ map: haloMap, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); p.bulb.position.set(X(p.cx), Y(p.cy), 0.18); p.halo.position.set(X(p.cx), Y(p.cy), 0.27); p.units[0].add(p.bulb, p.halo) }
     p.joints?.forEach(([a, b]) => { if (taken.has(a + ',' + b)) return; taken.add(a + ',' + b); solder.add(new THREE.LatheGeometry([[0, 0.2], [0.05, 0.19], [0.07, 0.1], [0.13, 0.02], [0.15, 0]].reverse().map(q => new THREE.Vector2(...q)), 24).rotateX(-Math.PI / 2).translate(X(a), Y(b), -T), M.tin) })
     const m = p.size < 0.9 ? 7 : 0 // small parts get a slightly bigger target than they look
-    p.boxes.forEach(([x, y, w, h]) => { const o = new THREE.Mesh(unit, new THREE.MeshBasicMaterial()); o.position.set(X(x + w / 2), Y(y + h / 2), 0); o.scale.set((w + 2 * m) / 100, (h + 2 * m) / 100, p.top); o.visible = false; o.userData.p = p; board.add(o); hits.push(o); (p.hit ??= []).push(o) })
+    p.boxes.forEach(([x, y, w, h]) => { const o = new THREE.Mesh(unit, new THREE.MeshBasicMaterial()); o.position.set(X(x + w / 2), Y(y + h / 2), 0); o.scale.set((w + 2 * m) / 100, (h + 2 * m) / 100, p.top); o.visible = false; Object.assign(o.userData, { p, w: o.scale.x, h: o.scale.y }); board.add(o); hits.push(o); (p.hit ??= []).push(o) })
     p.pin = new THREE.Vector3(X(x + w * p.at[0]), Y(y + h * p.at[1]), 0)
     if (p.joints) p.pinBack = new THREE.Box3().setFromPoints(p.joints.map(([a, c]) => new THREE.Vector3(X(a), Y(c), -T - 0.1))).getCenter(new THREE.Vector3())
     p.el = Object.assign(document.createElement('button'), { type: 'button', }); p.el.append(el('i', String(i + 1).padStart(2, '0')), el('span', p.name)); $('index').append(p.el)
@@ -62,11 +67,29 @@ export function explore(def) {
     p.el.addEventListener('pointerenter', e => e.pointerType === 'mouse' && hover(p)); p.el.addEventListener('pointerleave', () => hover(null))
     p.el.addEventListener('focus', () => p.el.matches(':focus-visible') && hover(p)); p.el.addEventListener('blur', () => hover(null))
   }
-  board.add(solder.build())
+  const joints = solder.build(); base.add(joints)
+
+  /* ---------- explode: every piece rises to one level and moves outwards until none covers another ---------- */
+  const YAW = 0.42, TILT = 1.16, LEVEL = 2.4, GAP = 0.7, BACK = 0.8
+  const spread = (() => {
+    const lean = 1 / Math.tan(TILT), box = new THREE.Box3(), all = [] // seen at an angle, a tall piece also covers what's behind it
+    for (const p of parts) p.units.forEach(u => { u.off = new THREE.Vector3(); const solid = u.children.filter(m => m !== p.halo && m !== p.bulb); if (!solid.length) return; box.makeEmpty(); u.updateMatrixWorld(true); solid.forEach(m => { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox.clone().translate(m.position)) }); u.solid = box.clone(); const { min, max } = box, tall = (max.z - min.z) * lean; all.push({ u, z: min.z, x0: min.x, y0: min.y, w: max.x - min.x + tall * Math.sin(YAW) + GAP, h: max.y - min.y + tall * Math.cos(YAW) + GAP }) })
+    // stretched towards the shape of the screen, so a wide screen gets a wide spread
+    const c = Math.cos(YAW), s = Math.sin(YAW), mid = all.map(a => { const x = a.x0 + a.w / 2, y = a.y0 + a.h / 2; return [x * c - y * s, x * s + y * c] }), size = i => Math.max(...mid.map(m => m[i])) - Math.min(...mid.map(m => m[i])) + 2, want = innerWidth < 700 ? 0.75 : 1.75, k = Math.min(1.6, Math.max(1 / 1.6, want * size(1) / size(0))), wide = Math.max(1, k), high = Math.max(1, 1 / k)
+    for (let grow = 1.5; grow < 6; grow *= 1.2) {
+      all.forEach((a, i) => { const u = mid[i][0] * grow * wide, v = mid[i][1] * grow * high; a.x = u * c + v * s; a.y = v * c - u * s })
+      for (let turn = 0, hit = true; hit && turn < 500; turn++) { hit = false
+        for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) { const a = all[i], b = all[j], dx = b.x - a.x, dy = b.y - a.y, ox = (a.w + b.w) / 2 - Math.abs(dx), oy = (a.h + b.h) / 2 - Math.abs(dy); if (ox < 1e-3 || oy < 1e-3) continue; hit = true; if (ox < oy) { const s = (dx < 0 ? -1 : 1) * (ox / 2 + 1e-3); a.x -= s; b.x += s } else { const s = (dy < 0 ? -1 : 1) * (oy / 2 + 1e-3); a.y -= s; b.y += s } }
+        if (!hit) grow = 9 } }
+    const b = { l: Infinity, r: -Infinity, t: -Infinity, d: Infinity }, see = (x, y, z) => { const sx = x * c - y * s, sy = (x * s + y * c) * Math.sin(TILT) + z * Math.cos(TILT); b.l = Math.min(b.l, sx); b.r = Math.max(b.r, sx); b.d = Math.min(b.d, sy); b.t = Math.max(b.t, sy) }
+    for (const a of all) { a.u.off.set(a.x - a.w / 2 - a.x0, a.y - a.h / 2 - a.y0, LEVEL - a.z); for (const x of [-1, 1]) for (const y of [-1, 1]) see(a.x + x * a.w / 2, a.y + y * a.h / 2, LEVEL) }
+    for (const { x, y } of def.shape.getPoints()) see(x * BACK, y * BACK, 0)
+    return b // how much room it all takes, as seen on screen
+  })()
 
   /* ---------- state ---------- */
   const state = { hot: null, sel: null, apart: false, apartAt: -1e4, flipped: false, flow: null, flowAt: 0, tour: null }
-  const YAW = 0.42, TILT = 1.16, DIST = 62
+  const DIST = 62, open = new Spring(0, 7)
   const flip = new Spring(0, 5.2, 0.85), zoom = new Spring(0.92, 8), panX = new Spring(0, 8), panY = new Spring(0, 8), leanX = new Spring(0, 5), leanY = new Spring(0, 5)
   const room = new Spring(still ? 1 : 0, 6), lit = new Spring(0, 11), bx = new Spring(0, 15), by = new Spring(0, 15), bz = new Spring(0, 15); room.to = 1
   // bring a part's name into view in the list without moving the page
@@ -95,19 +118,20 @@ export function explore(def) {
   const step = d => { const set = parts.filter(usable), i = set.indexOf(state.sel); select(set[(i + d + set.length) % set.length]) }
   function setFlip(on) { if (on === state.flipped) return; state.flipped = on; flip.to += Math.PI; $('flip').setAttribute('aria-pressed', on); if (on) { setApart(false); setFlow(null) } aim() }
   function setApart(on) { if (on) setFlow(null); if (state.apart !== on) { state.apart = on; state.apartAt = performance.now() } $('apart').setAttribute('aria-pressed', on); aim() }
+  const fit = () => { const [l, r, t, b] = phone ? [14, W - 14, 120, H - 215] : [330, W - 40, 135, H - 105], zoom = Math.min(1, (r - l) / (spread.r - spread.l) / ppu, (b - t) / (spread.t - spread.d) / ppu), s = ppu * zoom; return { zoom, x: (spread.l + spread.r) / 2 - ((l + r) / 2 - W / 2) / s, y: (spread.t + spread.d) / 2 + ((t + b) / 2 - H / 2) / s } }
   function aim() { // sets where every spring is heading
     const { hot, sel } = state, focus = hot ?? sel ?? steps[state.flow]?.a, fed = state.flow !== null && !hot, since = performance.now() - state.apartAt
     for (const p of parts) {
-      let up = (still || since > p.wait ? state.apart : !state.apart) ? p.apart : 0
+      let up = 0; p.out.to = (still || since > p.wait ? state.apart : !state.apart) ? 1 : 0
       if (p.top < 0.1) up = 0 // bare pads and holes are part of the board: they light up but stay put
       else if (!state.flipped && (p === hot || p === sel)) up += sel ? 0.45 + p.top * 0.2 : 0.6 + p.top * 0.35
       else if (fed && p === focus) up += 0.3
-      else if (focus && !fed && !state.flipped) up += 0.1 * Math.exp(-((Math.hypot(p.cx - focus.cx, p.cy - focus.cy) / 220) ** 2)) // neighbours ripple
+      else if (focus && !fed && !state.flipped && !state.apart) up += 0.1 * Math.exp(-((Math.hypot(p.cx - focus.cx, p.cy - focus.cy) / 220) ** 2)) // neighbours ripple
       p.up.to = up; p.el.classList.toggle('hot', p === hot || p === sel); p.el.setAttribute('aria-pressed', p === sel); p.el.disabled = !usable(p)
     }
-    room.to = sel ? 0.5 : state.flow !== null ? (steps[state.flow] ? 0.4 : 0.75) : focus ? 0.62 : 1; lit.to = focus ? 1 : 0
-    if (focus) { const q = state.flipped && focus.pinBack ? focus.pinBack : focus.pin; [bx, by, bz].forEach((s, i) => { s.to = i < 2 ? q.getComponent(i) : 0; if (lit.x < 0.02) s.x = s.to }) }
-    zoom.to = sel ? Math.min(3.1, Math.max(1.5, 5 / (sel.size + 1))) * (phone ? 0.85 : 1) : state.apart ? 0.84 : state.flow !== null ? 0.8 : 1
+    open.to = state.apart ? 1 : 0; room.to = sel ? 0.5 : state.flow !== null ? (steps[state.flow] ? 0.4 : 0.75) : focus ? 0.62 : 1; lit.to = focus ? 1 : 0
+    if (focus) { const q = state.flipped && focus.pinBack ? focus.pinBack : focus.pin; [bx, by, bz].forEach((s, i) => { s.to = (i < 2 ? q.getComponent(i) : 0) + (state.apart ? focus.units[0].off.getComponent(i) : 0); if (lit.x < 0.02) s.x = s.to }) }
+    zoom.to = sel ? Math.min(3.1, Math.max(1.5, 5 / (sel.size + 1))) * (phone ? 0.85 : 1) : state.apart ? fit().zoom : state.flow !== null ? 0.8 : 1
     if (hot && hot !== sel) { $('tip').replaceChildren(hot.name, el('small', hot.ref ?? '')); if (!$('side').matches(':hover')) keepInView(hot.el) } $('tip').classList.toggle('on', !!hot && hot !== sel); canvas.style.cursor = hot ? 'pointer' : ''
     wake()
   }
@@ -202,7 +226,7 @@ export function explore(def) {
   const v = new THREE.Vector3(), rightV = new THREE.Vector3(1, 0, 0), upV = new THREE.Vector3()
   let last = 0, running = false, shadowed = false
   function wake() { if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame) } }
-  const pinOf = p => { if (state.flipped && p.pinBack) return board.localToWorld(v.copy(p.pinBack)); v.copy(p.pin); v.z = p.top + p.up.x; return board.localToWorld(v) }
+  const pinOf = p => { if (state.flipped && p.pinBack) return board.localToWorld(v.copy(p.pinBack)); v.copy(p.pin).addScaledVector(p.units[0].off, p.out.x); v.z += p.top + p.up.x; return board.localToWorld(v) }
   // if this machine can't keep up, trade a little sharpness for smooth motion
   let slow = 0, sharp = 0
   const setSharp = d => { sharp = d; renderer.setPixelRatio(d); renderer.setSize(W, H) }
@@ -213,14 +237,16 @@ export function explore(def) {
     pace(dt)
     const n = Math.max(1, Math.ceil(dt / 0.004)); for (const s of springs) for (let i = 0; i < n; i++) s.step(dt / n)
     lift.rotation.set(flip.x, 0, 0); lift.position.y = Math.abs(Math.sin(flip.x)) * 5 + (1 - Math.cos(flip.x)) / 2 * 1.6 // rises off the standoffs to turn over
-    for (const p of parts) { p.group3.position.z = p.up.x; if (p.led) { const s = Math.max(0, p.shine.x); p.bulb.material.color.copy(p.lamp).multiplyScalar(0.25 + s * 0.75); p.halo.material.color.copy(p.lamp).multiplyScalar(s) } p.hit.forEach(h => h.scale.z = p.top + Math.max(0, p.up.x)) }
-    const stir = flip.moving || parts.some(p => p.up.moving) || !shadowed; key.shadow.autoUpdate = beam.shadow.autoUpdate = false
+    for (const p of parts) { p.group3.position.z = p.up.x; if (p.led) { const s = Math.max(0, p.shine.x); p.bulb.material.color.copy(p.lamp).multiplyScalar(0.25 + s * 0.75); p.halo.material.color.copy(p.lamp).multiplyScalar(s) } p.units.forEach(u => u.position.copy(u.off).multiplyScalar(p.out.x)); p.boxes.forEach(([x, y, w, d], i) => { const u = p.units[i] ?? p.units[0], h = p.hit[i]; h.position.set(X(x + w / 2) + u.position.x, Y(y + d / 2) + u.position.y, u.position.z); h.scale.z = p.top + Math.max(0, p.up.x); h.scale.x = h.userData.w + 0.35 * p.out.x; h.scale.y = h.userData.h + 0.35 * p.out.x }) }
+    const far = Math.min(1, Math.max(0, open.x)); base.scale.set(1 - (1 - BACK) * far, 1 - (1 - BACK) * far, 1); haze.material.opacity = Math.min(1, far * 1.6); haze.visible = far > 0
+    for (const o of [core, ...skins]) o.material.opacity = 1 - Math.max(0, far * 1.6 - 0.6); joints.visible = far < 0.02; screws.position.z = -0.6 * far; screws.visible = far < 0.5; posts.position.y = -1.6 * far; key.shadow.intensity = beam.shadow.intensity = 1 - 0.8 * far; key.angle = 0.52 + 0.26 * far
+    const stir = flip.moving || parts.some(p => p.up.moving || p.out.moving) || !shadowed; key.shadow.autoUpdate = beam.shadow.autoUpdate = false
     key.shadow.needsUpdate = stir; beam.shadow.needsUpdate = stir || bx.moving || by.moving; shadowed = true
     key.intensity = 2.6 * room.x; scene.environmentIntensity = 0.12 + 0.6 * room.x; beam.intensity = 2.6 * Math.max(0, lit.x)
     scene.updateMatrixWorld(); board.localToWorld(beam.target.position.set(bx.x, by.x, bz.x)); beam.position.copy(beam.target.position).add(v.set(-5, 24, 3))
-    const az = -(YAW + leanX.x), t = TILT + leanY.x, dist = DIST / zoom.x, s = ppu * zoom.x // the camera moves, the board stays put
+    const calm = 1 - 0.6 * Math.min(1, open.x), az = -(YAW + leanX.x * calm), t = TILT + leanY.x * calm, dist = DIST / zoom.x, s = ppu * zoom.x // the camera moves, the board stays put
     const dir = new THREE.Vector3(Math.sin(az) * Math.cos(t), Math.sin(t), Math.cos(az) * Math.cos(t)); rightV.set(Math.cos(az), 0, -Math.sin(az)); upV.crossVectors(dir, rightV)
-    if (state.sel) { pinOf(state.sel); if (!state.flipped) v.addScaledVector(new THREE.Vector3(0, 1, 0), state.sel.up.to - state.sel.up.x); panX.to = v.dot(rightV) + (phone || state.tour !== null ? 0 : 200 / s); panY.to = v.dot(upV) - (phone ? H * (state.tour !== null ? 0.1 : 0.22) / s : 0) } else { const fed = state.flow !== null; panX.to = phone ? -0.35 : (fed ? 85 : -110) / s; panY.to = (phone ? -30 / s : 0.3) + (state.apart ? 1.4 : fed && phone ? -4 : 0) }
+    if (state.sel) { pinOf(state.sel); if (!state.flipped) v.addScaledVector(new THREE.Vector3(0, 1, 0), state.sel.up.to - state.sel.up.x); panX.to = v.dot(rightV) + (phone || state.tour !== null ? 0 : 200 / s); panY.to = v.dot(upV) - (phone ? H * (state.tour !== null ? 0.1 : 0.22) / s : 0) } else { const fed = state.flow !== null; panX.to = phone ? -0.35 : (fed ? 85 : -110) / s; panY.to = (phone ? -30 / s : 0.3) + (fed && phone ? -4 : 0); if (state.apart) { const f = fit(); panX.to = f.x; panY.to = f.y } }
     const look = rightV.clone().multiplyScalar(panX.x).addScaledVector(upV, panY.x); camera.position.copy(look).addScaledVector(dir, dist); camera.up.copy(upV); camera.lookAt(look); camera.updateMatrixWorld()
     if (state.hot) { pinOf(state.hot).project(camera); const tw = $('tip').offsetWidth; $('tip').style.transform = `translate3d(${Math.min(W - tw - 16, (v.x + 1) / 2 * W).toFixed(1)}px,${Math.max(16, (1 - v.y) / 2 * H - 96).toFixed(1)}px,0)` }
     if (state.flow !== null) movePower(now)
@@ -240,6 +266,7 @@ export function explore(def) {
   if (!still && def.blink) setInterval(() => document.hidden || shine(def.blink, 1 - byId.get(def.blink).shine.to), 1000)
   if (!still && def.chatter) setInterval(() => { const on = def.chatter.when.includes(state.sel?.id); for (const id of def.chatter.lights) shine(id, on && Math.random() > .45 ? 1 : 0) }, 110)
   // for the automated test only
-  window.dbg = () => ({ running, sharp, tour: state.tour, flow: state.flow, steps: steps.map(s => s.a.name + ' > ' + s.list.map(e => e.b.name).join(', ')), lit: parts.filter(p => p.live?.to).length })
+  window.dbg = () => ({ running, sharp, tour: state.tour, flow: state.flow, steps: steps.map(s => s.a.name + ' > ' + s.list.map(e => e.b.name).join(', ')), lit: parts.filter(p => p.live?.to).length, pieces: pieces() })
+  const pieces = () => parts.flatMap(p => p.units.filter(u => u.solid).map(u => ({ n: p.name, at: [0, 1, 2, 3, 4, 5, 6, 7].map(i => { v.set(i & 1 ? u.solid.max.x : u.solid.min.x, i & 2 ? u.solid.max.y : u.solid.min.y, i & 4 ? u.solid.max.z : u.solid.min.z).add(u.position); board.localToWorld(v).project(camera); return [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H] }) })))
   window.probe = () => parts.map(p => { pinOf(p).project(camera); return { name: p.name, x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H, up: p.up.x, glow: lit.x, hot: p === state.hot, sel: p === state.sel, end: 0 } })
 }
