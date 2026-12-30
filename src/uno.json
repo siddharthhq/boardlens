@@ -1,0 +1,812 @@
+{
+ "name": "Arduino Uno",
+ "summary": "A small computer that senses things and reacts.",
+ "parts": [
+  {
+   "id": "usb",
+   "ref": "X2",
+   "val": "USB type B",
+   "name": "USB port",
+   "simple": {
+    "does": "The socket for the cable from your computer. It carries power and data together.",
+    "here": "Brings in 5 volts and the program you wrote."
+   },
+   "expert": {
+    "does": "USB 2.0 type B receptacle, through-hole. Four signals: VBUS, D−, D+ and ground, plus the shield.",
+    "here": "VBUS feeds F1, the data pair goes through RN3 to U3, and the shield returns through its own ground path."
+   },
+   "died": "No USB power and no uploads. An adapter would still run the program already loaded."
+  },
+  {
+   "id": "mcu",
+   "ref": "ZU4",
+   "val": "ATmega328P",
+   "name": "Main chip",
+   "simple": {
+    "does": "The brain. A complete tiny computer that runs one program for as long as it has power.",
+    "here": "Your code lives here. It reads the pins, makes decisions, and switches things on and off."
+   },
+   "expert": {
+    "does": "8-bit AVR microcontroller: 32 KB flash, 2 KB SRAM, 1 KB EEPROM, 28-pin DIP.",
+    "here": "Runs at 5 V and 16 MHz from Y2. Ports B, C and D go to the headers, and PD0/PD1 double as the serial link to U3."
+   },
+   "died": "The board still powers up, but nothing runs. You can swap the chip, because it sits in a socket."
+  },
+  {
+   "id": "jack",
+   "ref": "X1",
+   "val": "2.1 mm socket",
+   "name": "Power jack",
+   "simple": {
+    "does": "A round socket for a wall adapter, for when there is no computer nearby.",
+    "here": "Takes roughly 7 to 12 volts. That is too much for the chips, so it goes through the regulator first."
+   },
+   "expert": {
+    "does": "2.1 mm barrel jack, centre positive.",
+    "here": "Its positive pin goes to D1, then becomes VIN. Recommended input is 7 to 12 V: much more and U1 overheats."
+   },
+   "died": "The board could still run from USB."
+  },
+  {
+   "id": "u1",
+   "ref": "U1",
+   "val": "NCP1117, 5 V",
+   "name": "5 V regulator",
+   "simple": {
+    "does": "Takes a higher voltage and gives out a lower, steady one. The extra energy leaves as heat.",
+    "here": "Turns the adapter’s voltage into the 5 volts the board runs on. It gets warm when you power a lot from it."
+   },
+   "expert": {
+    "does": "NCP1117ST50T3G, a 1 A low-dropout linear regulator in SOT-223, fixed 5 V output.",
+    "here": "Drops VIN to 5 V. Heat is (VIN − 5 V) × current, so at 12 V and 200 mA it sheds 1.4 W, near its practical limit here."
+   },
+   "died": "No 5 volts from the adapter. If it failed shorted, the chips could get the full adapter voltage."
+  },
+  {
+   "id": "u3",
+   "ref": "U3",
+   "val": "ATmega16U2",
+   "name": "USB translator",
+   "simple": {
+    "does": "A second small computer whose only job is translating.",
+    "here": "Your computer speaks USB and the main chip speaks serial. This sits between them."
+   },
+   "expert": {
+    "does": "ATmega16U2-MU, an AVR with a built-in USB 2.0 full-speed controller, running a USB-to-serial program.",
+    "here": "D+/D− come in through RN3. TXD1 and RXD1 reach the main chip through 1 kΩ resistors. PD7 drives auto-reset through C5."
+   },
+   "died": "Your computer would stop seeing the board. The program already loaded would keep running."
+  },
+  {
+   "id": "ioh",
+   "ref": "IOH",
+   "val": "10 sockets",
+   "name": "Digital pins 8 to 13",
+   "simple": {
+    "does": "Each is either on or off. Push in a wire to connect a light, a button or a motor driver.",
+    "here": "Also holds ground, AREF, and SDA and SCL, the two wires many sensors use to talk."
+   },
+   "expert": {
+    "does": "10-way female header: PB0 to PB5 on pins 8 to 13, then GND, AREF, SDA and SCL.",
+    "here": "PWM on 9, 10 and 11. SPI on 10 to 13. SDA and SCL are the same nets as A4 and A5."
+   },
+   "died": "A damaged pin usually takes out only that one signal."
+  },
+  {
+   "id": "iol",
+   "ref": "IOL",
+   "val": "8 sockets",
+   "name": "Digital pins 0 to 7",
+   "simple": {
+    "does": "Each is either on or off. Pins marked ~ can fake in-between levels by flickering very fast.",
+    "here": "Pins 0 and 1 are shared with USB, so leave them free while loading a program."
+   },
+   "expert": {
+    "does": "8-way female header wired to port D, PD0 to PD7.",
+    "here": "PWM on 3, 5 and 6. External interrupts on 2 and 3. Pins 0 and 1 share the UART with U3 through 1 kΩ resistors."
+   },
+   "died": "A damaged pin usually takes out only that one signal."
+  },
+  {
+   "id": "pow",
+   "ref": "POWER",
+   "val": "8 sockets",
+   "name": "Power pins",
+   "simple": {
+    "does": "Sockets that hand out power instead of signals.",
+    "here": "Use 5V or 3.3V to feed a sensor, and GND to complete its circuit."
+   },
+   "expert": {
+    "does": "8-way female header: one unused pin, IOREF, RESET, 3.3 V, 5 V, two GND and VIN.",
+    "here": "5V and 3.3V are outputs of the board’s own rails. VIN is the adapter voltage after D1."
+   },
+   "died": "Add-on boards and sensors would lose their supply."
+  },
+  {
+   "id": "ad",
+   "ref": "AD",
+   "val": "6 sockets",
+   "name": "Analog pins",
+   "simple": {
+    "does": "These measure how much, not just on or off.",
+    "here": "They turn 0 to 5 volts into a number from 0 to 1023. Good for knobs and light sensors."
+   },
+   "expert": {
+    "does": "6-way female header on PC0 to PC5, feeding a 10-bit successive-approximation ADC.",
+    "here": "One step is about 4.9 mV with the default 5 V reference. A4 and A5 also carry I²C."
+   },
+   "died": "You lose that analog input. The others keep working."
+  },
+  {
+   "id": "btn",
+   "ref": "RESET",
+   "val": "Push button",
+   "name": "Reset button",
+   "simple": {
+    "does": "Restarts the main chip.",
+    "here": "Your program starts again from the first line. Nothing is erased."
+   },
+   "expert": {
+    "does": "Momentary tactile switch, normally open.",
+    "here": "Pulls the RESET net to ground. A 10 kΩ resistor in RN1 pulls it back up to 5 V when you let go."
+   },
+   "died": "You could still restart by unplugging, or by uploading. Stuck closed, the board never starts."
+  },
+  {
+   "id": "pc",
+   "ref": "PC1 PC2",
+   "val": "47 µF, 25 V",
+   "name": "Big capacitors",
+   "simple": {
+    "does": "Small buckets of electricity. They fill when there is plenty and pour out when there is a dip.",
+    "here": "One steadies the power going into the regulator, the other steadies the 5 volts coming out."
+   },
+   "expert": {
+    "does": "Two 47 µF, 25 V aluminium electrolytics: PC1 on VIN, PC2 on 5 V.",
+    "here": "PC1 provides input bulk storage for U1. PC2 supports load steps and keeps U1’s output stable."
+   },
+   "died": "Random restarts when something power-hungry switches on, such as a motor."
+  },
+  {
+   "id": "y1",
+   "ref": "Y1",
+   "val": "16 MHz",
+   "name": "Crystal clock",
+   "simple": {
+    "does": "A sliver of quartz that vibrates 16 million times a second. Chips use that beat to stay in step.",
+    "here": "Keeps time for the USB translator, because USB needs very exact timing."
+   },
+   "expert": {
+    "does": "16 MHz quartz crystal in a low-profile metal can.",
+    "here": "Runs U3’s oscillator with C9, C11 and R1. U3 multiplies it up to the 48 MHz that full-speed USB needs."
+   },
+   "died": "The USB translator stops, so uploads stop too."
+  },
+  {
+   "id": "y2",
+   "ref": "Y2",
+   "val": "16 MHz",
+   "name": "Main clock",
+   "simple": {
+    "does": "A ceramic resonator: like a crystal, but smaller, cheaper and a little less exact.",
+    "here": "Gives the main chip its beat, 16 million ticks a second."
+   },
+   "expert": {
+    "does": "CSTCE16M0V53-R0 ceramic resonator, 16 MHz, with its load capacitors built in.",
+    "here": "Sits across XTAL1 and XTAL2 of the main chip. Around 0.5% accurate: fine for serial, poor for keeping clock time."
+   },
+   "died": "The main chip freezes. It has no beat to step to."
+  },
+  {
+   "id": "on",
+   "ref": "ON",
+   "val": "Green LED",
+   "name": "Power light",
+   "simple": {
+    "does": "A light that means the board has 5 volts.",
+    "here": "If it is off, nothing else will work. Check the cable first."
+   },
+   "expert": {
+    "does": "Green LED fed from 5 V through two 1 kΩ resistors in parallel, both in RN4.",
+    "here": "About 500 Ω in series. It shows the 5 V rail, not that the program is running."
+   },
+   "died": "Nothing else changes. You just lose the sign that power is present."
+  },
+  {
+   "id": "l",
+   "ref": "L",
+   "val": "Yellow LED",
+   "name": "Pin 13 light",
+   "simple": {
+    "does": "A light you can control from your own code.",
+    "here": "It follows pin 13. Making it blink is most people’s first program."
+   },
+   "expert": {
+    "does": "Yellow LED driven by op-amp U5B, a buffer on the SCK / pin 13 net.",
+    "here": "The buffer keeps the LED from loading pin 13, so SPI signals stay clean."
+   },
+   "died": "Pin 13 still works. You just can’t see it."
+  },
+  {
+   "id": "tx",
+   "ref": "TX",
+   "val": "Yellow LED",
+   "name": "TX light",
+   "simple": {
+    "does": "Blinks when data is being sent.",
+    "here": "Flickers while the board talks to your computer."
+   },
+   "expert": {
+    "does": "Yellow LED from 5 V through 1 kΩ in RN2, switched low by U3 pin PD5.",
+    "here": "Driven by the USB translator’s program, not directly by the serial line."
+   },
+   "died": "Only the light is lost. Data still flows."
+  },
+  {
+   "id": "rx",
+   "ref": "RX",
+   "val": "Yellow LED",
+   "name": "RX light",
+   "simple": {
+    "does": "Blinks when data is being received.",
+    "here": "Flickers while a new program is loading."
+   },
+   "expert": {
+    "does": "Yellow LED from 5 V through 1 kΩ in RN2, switched low by U3 pin PD4.",
+    "here": "Driven by the USB translator’s program, not directly by the serial line."
+   },
+   "died": "Only the light is lost. Data still flows."
+  },
+  {
+   "id": "sock",
+   "ref": "ZU4",
+   "val": "28 pins",
+   "name": "Chip socket",
+   "simple": {
+    "does": "A holder the chip pushes into, with no soldering.",
+    "here": "If you ever burn out the main chip, you can pull it out and press in a new one."
+   },
+   "expert": {
+    "does": "28-pin narrow DIP socket.",
+    "here": "Lets you program a bare ATmega328P here, then move it to your own circuit."
+   },
+   "died": "A loose contact gives strange faults that come and go. Pressing the chip down often cures it."
+  },
+  {
+   "id": "u5",
+   "ref": "U5",
+   "val": "LMV358",
+   "name": "Power chooser",
+   "simple": {
+    "does": "Two tiny comparing amplifiers in one chip.",
+    "here": "One half checks whether an adapter is plugged in, and shuts off USB power if so. The other half drives the L light."
+   },
+   "expert": {
+    "does": "LMV358IDGKR, a dual rail-to-rail-output op-amp in a tiny 8-pin package.",
+    "here": "U5A compares half of VIN with 3.3 V, so above about 6.6 V it switches T1 off. U5B buffers pin 13 for the L light."
+   },
+   "died": "The board may not switch between USB and adapter power properly, and the L light stops."
+  },
+  {
+   "id": "t1",
+   "ref": "T1",
+   "val": "FDN340P",
+   "name": "USB power switch",
+   "simple": {
+    "does": "A transistor used as an electronic on/off switch.",
+    "here": "Lets USB power the board, and turns off when an adapter takes over, so the two never fight."
+   },
+   "expert": {
+    "does": "FDN340P, a P-channel MOSFET in SOT-23.",
+    "here": "Connects USBVCC to the 5 V rail. U5A drives its gate high to turn it off when VIN is present."
+   },
+   "died": "The board may only run from an adapter, or from USB with a small voltage loss."
+  },
+  {
+   "id": "f1",
+   "ref": "F1",
+   "val": "500 mA",
+   "name": "Resettable fuse",
+   "simple": {
+    "does": "A fuse that heals itself. Too much current heats it until it chokes the flow; when it cools, it works again.",
+    "here": "Protects your computer’s USB port if you short something on the board."
+   },
+   "expert": {
+    "does": "MF-MSMF050-2, a resettable polymer fuse: 500 mA hold current.",
+    "here": "In series with VBUS. Past roughly 1 A it heats up and its resistance jumps."
+   },
+   "died": "If it stays open, there is no USB power. If it shorts, your computer’s port loses its protection."
+  },
+  {
+   "id": "d1",
+   "ref": "D1",
+   "val": "M7",
+   "name": "Wrong-way guard",
+   "simple": {
+    "does": "A diode: a one-way street for electricity.",
+    "here": "Sits right after the power jack. Plug in an adapter with plus and minus swapped and nothing gets through."
+   },
+   "expert": {
+    "does": "M7, the surface-mount 1N4007: 1 A, 1000 V silicon rectifier.",
+    "here": "In series between the jack and VIN. It costs about 0.7 to 1 V, one reason the adapter should be 7 V or more."
+   },
+   "died": "Open: no adapter power. Shorted: no protection from a reversed adapter."
+  },
+  {
+   "id": "u2",
+   "ref": "U2",
+   "val": "LP2985, 3.3 V",
+   "name": "3.3 V regulator",
+   "simple": {
+    "does": "A second, smaller regulator.",
+    "here": "Makes 3.3 volts from the 5, for sensors that would be damaged by 5."
+   },
+   "expert": {
+    "does": "LP2985-33DBVR, a 150 mA low-dropout regulator in SOT-23-5.",
+    "here": "Runs from the 5 V rail, enabled all the time. It feeds the 3.3V pin and is also the reference for U5A."
+   },
+   "died": "The 3.3V pin goes dead, and the power chooser loses the voltage it compares against."
+  },
+  {
+   "id": "icsp",
+   "ref": "ICSP",
+   "val": "6 pins",
+   "name": "Main chip’s back door",
+   "simple": {
+    "does": "Pins for programming a chip directly, without USB.",
+    "here": "Used to repair the main chip’s startup program. Some add-on boards talk through it too."
+   },
+   "expert": {
+    "does": "2×3 header: MISO, 5 V, SCK, MOSI, RESET, GND.",
+    "here": "Programs the main chip over SPI without a bootloader. Also the SPI connection for many shields."
+   },
+   "died": "You could not repair a broken bootloader here, and some shields would stop working."
+  },
+  {
+   "id": "icsp1",
+   "ref": "ICSP1",
+   "val": "6 pins",
+   "name": "Translator’s back door",
+   "simple": {
+    "does": "The same kind of programming pins, for the other chip.",
+    "here": "Only needed to change the USB translator’s own program."
+   },
+   "expert": {
+    "does": "2×3 header with the same layout, wired to U3.",
+    "here": "Used to reflash the USB firmware. U3 also has its own USB bootloader."
+   },
+   "died": "Nothing you would notice day to day."
+  },
+  {
+   "id": "rn1",
+   "ref": "RN1",
+   "val": "4 × 10 kΩ",
+   "name": "Sensing resistors",
+   "simple": {
+    "does": "Four resistors in one package.",
+    "here": "Two halve the adapter voltage so the power chooser can measure it. The other two hold both chips’ reset lines high."
+   },
+   "expert": {
+    "does": "Four isolated 10 kΩ resistors. The 103 marking means 10 followed by 3 zeros.",
+    "here": "A and B divide VIN by two for U5A. C pulls up U3’s reset, D pulls up the main chip’s reset."
+   },
+   "died": "Random restarts, or the wrong power source being chosen."
+  },
+  {
+   "id": "rn2",
+   "ref": "RN2",
+   "val": "4 × 1 kΩ",
+   "name": "Light resistors",
+   "simple": {
+    "does": "Resistors limit current. Without one, an LED burns out.",
+    "here": "Three protect the L, TX and RX lights. The fourth holds a translator setting low."
+   },
+   "expert": {
+    "does": "Four isolated 1 kΩ resistors, marked 102.",
+    "here": "A feeds L, B feeds RX, C feeds TX. D pulls U3’s PD7 low, labelled “USB boot En” on the schematic."
+   },
+   "died": "One or more lights go out."
+  },
+  {
+   "id": "rn3",
+   "ref": "RN3",
+   "val": "4 × 22 Ω",
+   "name": "USB data resistors",
+   "simple": {
+    "does": "Small resistors that calm fast signals so they don’t bounce back.",
+    "here": "Two sit in the USB data wires. The other two in the pack are spare."
+   },
+   "expert": {
+    "does": "Four isolated 22 Ω resistors, marked 220.",
+    "here": "A and D are the series termination on D− and D+ that USB calls for. B and C are unused."
+   },
+   "died": "USB stops working, or connects unreliably."
+  },
+  {
+   "id": "rn4",
+   "ref": "RN4",
+   "val": "4 × 1 kΩ",
+   "name": "Serial resistors",
+   "simple": {
+    "does": "Four resistors in one package.",
+    "here": "Two sit between the chips, so pins 0 and 1 stay usable. Two feed the power light."
+   },
+   "expert": {
+    "does": "Four isolated 1 kΩ resistors, marked 102.",
+    "here": "A and B sit in the TX and RX lines between the two chips, so a shield can override pins 0 and 1. C and D feed ON."
+   },
+   "died": "Uploads fail, or the power light goes out."
+  },
+  {
+   "id": "d2",
+   "ref": "D2",
+   "val": "CD1206",
+   "name": "Reset guard",
+   "simple": {
+    "does": "A small diode.",
+    "here": "Stops the main chip’s reset line rising above 5 volts."
+   },
+   "expert": {
+    "does": "CD1206-S01575, a small-signal switching diode in a 1206 package.",
+    "here": "From RESET to 5 V. When C5’s far end swings back up, it clamps the overshoot."
+   },
+   "died": "Usually nothing at first, but the reset pin takes voltage spikes it should not see."
+  },
+  {
+   "id": "d3",
+   "ref": "D3",
+   "val": "CD1206",
+   "name": "Translator’s guard",
+   "simple": {
+    "does": "A small diode.",
+    "here": "Does the same job for the USB translator’s reset line."
+   },
+   "expert": {
+    "does": "CD1206-S01575, the same diode as D2.",
+    "here": "From U3’s reset line to 5 V, clamping it."
+   },
+   "died": "Usually nothing at first. The translator’s reset pin loses its protection."
+  },
+  {
+   "id": "c5",
+   "ref": "C5",
+   "val": "100 nF",
+   "name": "Auto-reset",
+   "simple": {
+    "does": "A capacitor used as a messenger: it passes a sudden change, then blocks.",
+    "here": "Turns a signal from your computer into a quick tap of reset, so uploads start by themselves."
+   },
+   "expert": {
+    "does": "100 nF ceramic, in series between U3’s DTR output and RESET.",
+    "here": "A falling edge on DTR passes as a short low pulse, which starts the bootloader just before an upload."
+   },
+   "died": "You would have to press reset by hand at the right moment for each upload."
+  },
+  {
+   "id": "en",
+   "ref": "RESET EN",
+   "val": "Solder bridge",
+   "name": "Auto-reset switch",
+   "simple": {
+    "does": "Two pads joined by a thin strip of copper.",
+    "here": "Cut the strip and the computer can no longer restart the board."
+   },
+   "expert": {
+    "does": "A normally closed solder jumper in the RESET line from C5.",
+    "here": "Cut it to stop the serial port resetting the board. Bridge it with solder to restore auto-reset."
+   },
+   "died": "Same as cutting it: uploads need a manual reset."
+  },
+  {
+   "id": "z",
+   "ref": "Z1 Z2",
+   "val": "CG0603MLC-05E",
+   "name": "Static guards",
+   "simple": {
+    "does": "Parts that do nothing until a voltage spike arrives, then short it safely away.",
+    "here": "One on each USB data wire, so a zap from your finger does not reach the chip."
+   },
+   "expert": {
+    "does": "CG0603MLC-05E, low-capacitance multilayer varistors.",
+    "here": "From D− and D+ to the shield. Their low capacitance leaves the USB signal shape alone."
+   },
+   "died": "Failed open, you lose static protection. Failed shorted, USB stops."
+  },
+  {
+   "id": "cx",
+   "ref": "C9 C11",
+   "val": "22 pF each",
+   "name": "Crystal helpers",
+   "simple": {
+    "does": "Two very small capacitors.",
+    "here": "They give the crystal the load it needs to start up and stay on 16 MHz."
+   },
+   "expert": {
+    "does": "Two 22 pF ceramic load capacitors, one from each crystal leg to ground.",
+    "here": "In series they load the crystal with 11 pF plus stray capacitance."
+   },
+   "died": "The crystal may not start, or may run slightly off frequency."
+  },
+  {
+   "id": "r1",
+   "ref": "R1",
+   "val": "1 MΩ",
+   "name": "Crystal starter",
+   "simple": {
+    "does": "A very large resistance.",
+    "here": "Sits across the crystal and helps it start vibrating."
+   },
+   "expert": {
+    "does": "1 MΩ chip resistor, marked 105.",
+    "here": "Feedback resistor biasing U3’s oscillator into its linear region."
+   },
+   "died": "The clock may still start, but less reliably."
+  },
+  {
+   "id": "r2",
+   "ref": "R2",
+   "val": "1 MΩ",
+   "name": "Clock starter",
+   "simple": {
+    "does": "A very large resistance.",
+    "here": "Sits across the main clock and helps it start."
+   },
+   "expert": {
+    "does": "1 MΩ chip resistor, marked 105.",
+    "here": "Feedback resistor across the main chip’s resonator."
+   },
+   "died": "The clock may still start, but less reliably."
+  },
+  {
+   "id": "c8",
+   "ref": "C8",
+   "val": "1 µF",
+   "name": "Translator’s tank",
+   "simple": {
+    "does": "A small capacitor.",
+    "here": "The translator makes its own 3.3 volts inside. This keeps that steady."
+   },
+   "expert": {
+    "does": "1 µF ceramic on UCAP.",
+    "here": "Output capacitor of U3’s internal 3.3 V USB regulator."
+   },
+   "died": "USB becomes unreliable or stops."
+  },
+  {
+   "id": "c7",
+   "ref": "C7",
+   "val": "100 nF",
+   "name": "USB smoother",
+   "simple": {
+    "does": "A small capacitor.",
+    "here": "Cleans up the 5 volts that arrives over the USB cable."
+   },
+   "expert": {
+    "does": "100 nF ceramic on USBVCC.",
+    "here": "Local decoupling for U3’s USB supply pin."
+   },
+   "died": "Usually still works, but with more noise and odd USB dropouts."
+  },
+  {
+   "id": "c2",
+   "ref": "C2",
+   "val": "100 nF",
+   "name": "5 V smoother",
+   "simple": {
+    "does": "A small capacitor placed close to a chip.",
+    "here": "Catches quick dips in the 5 volt supply near the translator."
+   },
+   "expert": {
+    "does": "100 nF ceramic from 5 V to ground.",
+    "here": "High-frequency decoupling on the 5 V rail. The code was worked out from its position and tracks."
+   },
+   "died": "Usually still works, with less margin against noise."
+  },
+  {
+   "id": "c6",
+   "ref": "C6",
+   "val": "100 nF",
+   "name": "Chip smoother",
+   "simple": {
+    "does": "A small capacitor placed right beside a chip’s power pin.",
+    "here": "Feeds the main chip during split-second bursts of demand."
+   },
+   "expert": {
+    "does": "100 nF ceramic beside the main chip’s VCC pin.",
+    "here": "Decouples the digital supply right at the pin, where inductance is lowest."
+   },
+   "died": "Usually still works, but crashes become more likely."
+  },
+  {
+   "id": "c10",
+   "ref": "C10",
+   "val": "100 nF",
+   "name": "Measuring smoother",
+   "simple": {
+    "does": "A small capacitor.",
+    "here": "Works with the noise filter beside it, so analog readings jump around less."
+   },
+   "expert": {
+    "does": "100 nF ceramic on AVCC.",
+    "here": "With L2 it forms a low-pass filter for the analog supply."
+   },
+   "died": "Analog readings get noisier."
+  },
+  {
+   "id": "l2",
+   "ref": "L2",
+   "val": "10 µH",
+   "name": "Noise filter",
+   "simple": {
+    "does": "A coil. It lets steady current pass and resists fast changes.",
+    "here": "Cleans the power for the part of the main chip that measures voltages."
+   },
+   "expert": {
+    "does": "10 µH chip inductor between 5 V and AVCC.",
+    "here": "Keeps digital switching noise out of the ADC supply. Listed on the 2019 schematic."
+   },
+   "died": "The main chip loses its analog supply, and analog readings fail."
+  },
+  {
+   "id": "c4",
+   "ref": "C4",
+   "val": "100 nF",
+   "name": "Reference smoother",
+   "simple": {
+    "does": "A small capacitor.",
+    "here": "Steadies AREF, the voltage the chip compares against when it measures something."
+   },
+   "expert": {
+    "does": "100 nF ceramic from AREF to ground.",
+    "here": "Decouples the ADC reference, as the ATmega328P datasheet advises."
+   },
+   "died": "Analog readings jump around more."
+  },
+  {
+   "id": "c3",
+   "ref": "C3",
+   "val": "1 µF",
+   "name": "3.3 V smoother",
+   "simple": {
+    "does": "A small capacitor.",
+    "here": "Keeps the 3.3 volt supply steady. The regulator beside it needs this to behave."
+   },
+   "expert": {
+    "does": "1 µF ceramic on the 3.3 V rail.",
+    "here": "U2’s output capacitor, needed for its control loop to stay stable."
+   },
+   "died": "The 3.3 V supply can oscillate."
+  },
+  {
+   "id": "c1",
+   "ref": "C1",
+   "val": "100 nF",
+   "name": "Chooser’s smoother",
+   "simple": {
+    "does": "A small capacitor.",
+    "here": "Soaks up electrical noise right at the power chooser chip."
+   },
+   "expert": {
+    "does": "100 nF ceramic across U5’s supply pins.",
+    "here": "Local decoupling for the op-amp."
+   },
+   "died": "Usually nothing obvious, but the power chooser could misbehave."
+  },
+  {
+   "id": "jp2",
+   "ref": "JP2",
+   "val": "Not fitted",
+   "name": "Spare holes",
+   "simple": {
+    "does": "Four holes with nothing soldered in.",
+    "here": "They lead to unused pins on the USB translator, for anyone who wants to experiment."
+   },
+   "expert": {
+    "does": "2×2 unfitted header on U3’s PB4 to PB7.",
+    "here": "Spare I/O for custom USB firmware."
+   },
+   "died": "Nothing. It isn’t connected to anything else."
+  }
+ ],
+ "flow": [
+  [
+   "usb",
+   "f1"
+  ],
+  [
+   "f1",
+   "u3"
+  ],
+  [
+   "f1",
+   "t1"
+  ],
+  [
+   "t1",
+   "mcu"
+  ],
+  [
+   "t1",
+   "u2"
+  ],
+  [
+   "jack",
+   "d1"
+  ],
+  [
+   "d1",
+   "pc"
+  ],
+  [
+   "pc",
+   "u1"
+  ],
+  [
+   "u1",
+   "mcu"
+  ],
+  [
+   "u1",
+   "u2"
+  ],
+  [
+   "u1",
+   "l2"
+  ],
+  [
+   "l2",
+   "mcu"
+  ],
+  [
+   "u1",
+   "pow"
+  ],
+  [
+   "u1",
+   "rn4"
+  ],
+  [
+   "rn4",
+   "on"
+  ],
+  [
+   "u2",
+   "c3"
+  ],
+  [
+   "c3",
+   "pow"
+  ]
+ ],
+ "flowNote": "Power comes in by USB or the round jack, becomes a clean 5 volts, then spreads to the chips.",
+ "tour": [
+  [
+   "usb",
+   "Everything starts here: power and your program both arrive through this one socket."
+  ],
+  [
+   "u3",
+   "This chip translates. Your computer speaks USB, the main chip speaks serial."
+  ],
+  [
+   "mcu",
+   "The brain. Your code lives in here and runs again and again."
+  ],
+  [
+   "y2",
+   "This gives the brain its beat: 16 million ticks every second."
+  ],
+  [
+   "ioh",
+   "The brain reaches the outside world through these sockets. Plug in a wire and take control."
+  ],
+  [
+   "u1",
+   "Using an adapter instead of USB? This turns its voltage into a steady 5 volts."
+  ],
+  [
+   "l",
+   "And this is where most people begin: making one small light blink."
+  ]
+ ]
+}

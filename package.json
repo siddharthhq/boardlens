@@ -1,0 +1,23 @@
+{
+  "name": "boardlens",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && node server.mjs",
+    "test": "node --test"
+  },
+  "keywords": [],
+  "author": "",
+  "description": "Explore circuit boards: point at any part to see what it is and why it is there.",
+  "dependencies": {
+    "@fontsource-variable/doto": "^6.0.0",
+    "@fontsource-variable/martian-mono": "^6.0.2",
+    "@fontsource-variable/tektur": "^6.0.1",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "private": true,
+  "type": "module"
+}
