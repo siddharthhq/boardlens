@@ -33,6 +33,14 @@ export function cleanBoard(raw) {
     tour: list(raw?.tour).filter(s => Array.isArray(s) && seen.has(s[0]) && text(s[1], 1)).slice(0, 8).map(s => [s[0], text(s[1], 200)]) }
 }
 
+// A saved board is one file that anyone can open. It may come from a stranger, so nothing in it is trusted.
+export const packBoard = (board, photo) => JSON.stringify({ boardlens: 1, board, photo })
+export function unpackBoard(file) {
+  let f; try { f = JSON.parse(file) } catch {}
+  if (f?.boardlens !== 1 || typeof f.photo !== 'string' || !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(f.photo)) throw Error('That file isn’t a saved BoardLens board, or it’s damaged.') // /9j/ is how every JPEG starts
+  return { board: cleanBoard(f.board), photo: f.photo }
+}
+
 // Straightening: the 3x3 map from a w x h rectangle to four corners in the photo (top-left, top-right, bottom-right, bottom-left)
 export function squareTo(corners, w, h) {
   const m = []; [[0, 0], [w, 0], [w, h], [0, h]].forEach(([x, y], i) => { const [u, v] = corners[i]; m.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u], [0, 0, 0, x, y, 1, -v * x, -v * y, v]) })

@@ -10,6 +10,7 @@ Choose “Add your own board”, line up the corners, and either mark the parts 
 
 - The key goes from your browser straight to Google. It is forgotten when you close the tab, unless you tick “Remember it on this device”.
 - Your boards are kept in your browser only. Clearing its data removes them.
+- “Save board” downloads a board, with its photo, as one file. Anyone can open that file from “Add your own board”.
 - On the free plan Google may keep the photos you send. Google's rules: you must be 18 or over, and in the EEA, UK or Switzerland the key needs billing turned on.
 
 ## Working on the code

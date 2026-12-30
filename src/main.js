@@ -1,7 +1,7 @@
 import { $, el, setLevel, level } from './ui.js'
 import { LIBRARY } from './library.js'
 import { library, upload, edit, getBoard } from './pages.js'
-import { photoOf } from './store.js'
+import { photoOf, saveFile } from './store.js'
 
 const q = new URLSearchParams(location.search), id = q.get('board')
 setLevel(level()); for (const b of $('level').children) b.onclick = () => setLevel(b.value)
@@ -12,9 +12,9 @@ try {
       const [data, , sources] = LIBRARY[id]; def = id === 'uno' ? (await import('./uno.js')).default : (await import('./drawn.js')).drawnBoard(data)
       $('credit').append('Drawn from: ', ...sources.flatMap(([text, href], i) => [i ? ', ' : '', el('a', { href }, text)]))
     } else {
-      const board = await getBoard(id), img = new Image(); img.src = await photoOf(id); await img.decode()
+      const save = el('button', { type: 'button', title: 'Download this board, with its photo, as one file. Anyone can open it in BoardLens.', onclick: () => saveFile(id, board).catch(e => { save.textContent = e.message }) }, 'Save board'), board = await getBoard(id), img = new Image(); img.src = await photoOf(id); await img.decode()
       def = (await import('./drawn.js')).photoBoard(board, img)
-      $('credit').append(board.type === 'diagram' ? 'Built from your drawing. ' : 'Built from your photo. Tracks are simplified. ', el('a', { href: `?board=${id}&edit` }, 'Edit parts')); if (!board.parts.length) location.replace(`?board=${id}&edit`)
+      $('credit').append(board.type === 'diagram' ? 'Built from your drawing. ' : 'Built from your photo. Tracks are simplified. ', el('a', { href: `?board=${id}&edit` }, 'Edit parts'), ' ', save); if (!board.parts.length) location.replace(`?board=${id}&edit`)
     }
     document.title = `${def.name} · BoardLens`; $('board-name').textContent = def.name; document.body.classList.add('exploring'); explore(def)
   } else if (id && !Object.hasOwn(LIBRARY, id)) await edit(id)

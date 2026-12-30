@@ -1,6 +1,6 @@
 import { LIBRARY } from './library.js'
 import { $, el } from './ui.js'
-import { KINDS, squareTo, isConvex, cleanBoard, PIECES } from './check.js'
+import { KINDS, squareTo, isConvex, cleanBoard, unpackBoard, PIECES } from './check.js'
 import { api, photoOf, getKey, setKey, WEB } from './store.js'
 
 const page = (...kids) => $('page').replaceChildren(...kids)
@@ -14,15 +14,20 @@ export async function library() {
   const shelf = el('div', { className: 'shelf' }, ...Object.entries(LIBRARY).map(([id, [b, pic]]) => card('?board=' + id, pic, b.name, b.summary)))
   page(el('h1', 'BoardLens'), el('p', { className: 'lead' }, 'Pick a circuit board. Point at any part to see what it is and why it’s there.'), shelf)
   if (location.protocol === 'file:') return
-  try { const { boards } = await api('boards'); for (const b of boards) shelf.append(card(`?board=${b.id}`, await photoOf(b.id), b.name, b.parts ? `${b.parts} parts` : 'No parts marked yet')); shelf.append(card('?new', null, 'Add your own board', 'Upload a photo')) } catch (e) { console.error(e) } // the library still works without saved boards
+  try { const { boards } = await api('boards'); for (const b of boards) shelf.append(card(`?board=${b.id}`, await photoOf(b.id), b.name, b.parts ? `${b.parts} parts` : 'No parts marked yet')); shelf.append(card('?new', null, 'Add your own board', 'Upload a photo or open a saved board')) } catch (e) { console.error(e) } // the library still works without saved boards
 }
 
 /* ---------- upload: choose, straighten, find parts ---------- */
 export function upload() {
-  const input = el('input', { type: 'file', accept: 'image/*', id: 'file' }), drop = el('label', { className: 'drop', htmlFor: 'file' }, el('strong', 'Choose a photo of a board or a circuit drawing'), el('span', 'Or drop one here. Schematics and hand-drawn circuits work too. Straight from above, in even light, is best.'), input), msg = el('p', { className: 'msg', role: 'alert' })
+  const input = el('input', { type: 'file', accept: 'image/*,.json,application/json', id: 'file' }), drop = el('label', { className: 'drop', htmlFor: 'file' }, el('strong', 'Choose a photo of a board or a circuit drawing'), el('span', 'Or drop one here. Schematics and hand-drawn circuits work too. Straight from above, in even light, is best. To open a board someone sent you, choose its .boardlens.json file.'), input), msg = el('p', { className: 'msg', role: 'alert' })
   page(home(), el('h1', 'Add a board'), drop, msg)
-  const take = async file => { if (!file) return; try { const img = await createImageBitmap(file, { imageOrientation: 'from-image' }); straighten(img, file.name) } catch { msg.textContent = 'That file isn’t a photo this browser can open. Try a JPG or PNG.' } }
+  const take = async file => { if (!file) return; if (/\.json$/i.test(file.name)) return openSaved(file).catch(e => { msg.textContent = e.message }); try { const img = await createImageBitmap(file, { imageOrientation: 'from-image' }); straighten(img, file.name) } catch { msg.textContent = 'That file isn’t a photo this browser can open. Try a JPG or PNG.' } }
   input.onchange = () => take(input.files[0]); drop.ondragover = e => e.preventDefault(); drop.ondrop = e => { e.preventDefault(); take(e.dataTransfer.files[0]) }
+}
+async function openSaved(file) {
+  const { board, photo } = unpackBoard(await file.text()), img = new Image(); img.src = 'data:image/jpeg;base64,' + photo
+  await img.decode().catch(() => { throw Error('The photo inside that file is damaged.') }); if (Math.max(img.naturalWidth, img.naturalHeight) > 4000) throw Error('The photo inside that file is too big.')
+  const { id } = await api('boards', 'POST', { name: board.name, photo }); await api('boards/' + id, 'PUT', board); location.assign(`?board=${id}`)
 }
 function straighten(img, fileName) {
   const k = Math.min(1, 4000 / Math.max(img.width, img.height)), W = Math.round(img.width * k), H = Math.round(img.height * k), src = el('canvas', { width: W, height: H }), g = src.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, W, H)

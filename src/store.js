@@ -1,5 +1,5 @@
 // Where boards live. With the local server: in data/. On the website: in the visitor's own browser, along with their key.
-import { cleanBoard } from './check.js'
+import { cleanBoard, packBoard } from './check.js'
 import { findParts, explainParts } from './ai.js'
 
 export const WEB = !document.documentElement.hasAttribute('data-server')
@@ -10,6 +10,13 @@ export async function api(path, method = 'GET', body) {
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Error(j.error ?? 'Something went wrong. Try again.'); return j
 }
 export const photoOf = async id => WEB ? 'data:image/jpeg;base64,' + (await row(id)).photo : `data/${id}/photo.jpg`
+
+// Downloads the board as one file, to keep or to send to someone
+export async function saveFile(id, board) {
+  const photo = WEB ? (await row(id)).photo : await new Promise(async (ok, no) => { try { const r = await fetch(await photoOf(id)); if (!r.ok) throw Error('The photo couldn’t be read.'); const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = () => no(f.error); f.readAsDataURL(await r.blob()) } catch (e) { no(e) } })
+  const href = URL.createObjectURL(new Blob([packBoard(board, photo)], { type: 'application/json' })), a = Object.assign(document.createElement('a'), { href, download: (board.name.replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim() || 'board') + '.boardlens.json' })
+  a.click(); setTimeout(() => URL.revokeObjectURL(href), 60000)
+}
 
 /* ---------- the visitor's key: this tab only, unless they ask to keep it ---------- */
 export const getKey = () => { try { return sessionStorage.geminiKey || localStorage.geminiKey || '' } catch { return '' } }

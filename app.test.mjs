@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { cleanBoard, cleanBox, fromGemini, squareTo, isConvex, parseBoard, dropRepeats, LOOK_KIND, KINDS } from './src/check.js'
+import { cleanBoard, cleanBox, fromGemini, squareTo, isConvex, parseBoard, dropRepeats, packBoard, unpackBoard, LOOK_KIND, KINDS } from './src/check.js'
 import { LOOKS } from './src/drawn.js'
 
 test('the Uno: every part has all its words, and power and tour point at real parts', () => {
@@ -26,6 +26,11 @@ test('cleanBoard survives junk and drops links to missing parts', () => {
   for (const junk of [null, 5, [], { parts: 'x' }, { parts: [null, {}] }]) assert.deepEqual(cleanBoard(junk).parts, [])
   const b = cleanBoard({ name: 'x'.repeat(500), parts: [{ id: 'a', name: 'A', kind: 'constructor', box: [0, 0, .1, .1] }, { id: 'a', name: 'B', box: [0, 0, .1, .1] }], flow: [['a', 'zz'], ['a', 'a'], ['a', 'p1']], tour: [['zz', 'no'], ['a', 'yes']] })
   assert.equal(b.name.length, 60); assert.deepEqual(b.parts.map(p => [p.id, p.kind]), [['a', 'other'], ['p1', 'other']]); assert.deepEqual(b.flow, [['a', 'p1']]); assert.deepEqual(b.tour, [['a', 'yes']])
+})
+test('a saved board opens the same, and files that are not one are refused', () => {
+  const photo = readFileSync('src/uno-thumb.jpg', 'base64'), board = cleanBoard({ name: 'Mine', parts: [{ id: 'a', name: 'A', look: 'dual', box: [0, 0, .1, .1], simple: { does: 'Thinks.' } }], tour: [['a', 'Look']] })
+  assert.deepEqual(unpackBoard(packBoard(board, photo)), { board, photo })
+  for (const bad of ['', '5', 'null', '{}', packBoard(board, ''), packBoard(board, 'aGk='), packBoard(board, photo + '"><script>'), packBoard(board, photo).slice(0, -9)]) assert.throws(() => unpackBoard(bad), /isn’t a saved/)
 })
 test('every shape the AI may choose can be drawn', () => { for (const [look, kind] of Object.entries(LOOK_KIND)) { assert.ok(LOOKS[look], look); assert.ok(KINDS[kind], kind) } })
 test('a part listed twice is kept once, and close neighbours both stay', () => {
